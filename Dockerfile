@@ -4,7 +4,9 @@ WORKDIR /app
 
 # Zona horaria de España para que los cron de alineación/mercado cuadren.
 # Sin .pyc: el sistema de archivos del contenedor es de solo lectura (docker-compose.yml).
+# La base de datos va en /data, el volumen; DATABASE_URL en el .env gana a este valor.
 ENV TZ=Europe/Madrid \
+    DATABASE_URL=sqlite:////data/biwenger.db \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
