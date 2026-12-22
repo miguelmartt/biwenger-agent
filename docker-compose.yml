@@ -4,6 +4,9 @@ services:
     image: biwenger-agent:latest
     container_name: biwenger-agent
     restart: unless-stopped
+    # Un init de verdad: así «docker compose stop» para el agente al momento (Python, siendo el
+    # proceso 1, no hace caso a la señal de parar y Docker espera 10 segundos para matarlo).
+    init: true
     env_file: .env
     # SQLite persiste en un volumen para no perder el histórico al recrear el contenedor.
     volumes:

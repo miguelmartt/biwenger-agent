@@ -1,8 +1,12 @@
+# Lo que necesita el proyecto. Las versiones exactas con las que se construye la imagen están en
+# requirements.lock (con sus hashes). Para actualizarlas, dejando fuera lo publicado hace menos de
+# dos semanas:
+#   uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes \
+#     --upgrade --exclude-newer <fecha de hace 14 días> -o requirements.lock
 requests>=2.31
 python-dotenv>=1.0
-pydantic>=2.6
 SQLAlchemy>=2.0
 APScheduler>=3.10
 PuLP[highs]>=3.3
-pandas>=2.2
 tenacity>=8.2
+urllib3>=2.0

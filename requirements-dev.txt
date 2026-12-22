@@ -1,0 +1,5 @@
+# Para desarrollar: las pruebas, el linter y los tipos. Lo mismo que usa la CI.
+pytest==9.2.0
+ruff==0.17.6
+mypy==2.4.1
+types-requests==2.33.0.20261030

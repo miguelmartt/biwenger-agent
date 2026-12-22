@@ -1,0 +1,42 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # estilo y errores evidentes
+    "I",            # orden de los import
+    "B",            # fallos típicos (argumentos mutables, variables de bucle capturadas…)
+    "UP",           # sintaxis al día
+    "S",            # seguridad: SQL montado a mano, subprocess, certificados sin comprobar…
+    "BLE",          # except que se lo traga todo: tiene que estar justificado con un noqa
+    "C4", "SIM", "RUF",
+]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # signos parecidos a letras: los textos están en español y con emojis
+    "SIM105",                       # contextlib.suppress no siempre se lee mejor
+    "SIM108",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Las pruebas usan assert, credenciales de mentira y azar con semilla, y lanzan main.py.
+"tests/*" = ["S101", "S105", "S106", "S311", "S603"]
+"demo/*" = ["S311"]                  # azar para inventar una liga, no para nada secreto
+"tools/*" = ["S311"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["main.py", "bidding", "bot", "compliance", "config", "core", "data", "demo", "economy", "learning", "lineup",
+         "live", "quiniela", "scheduler", "tools"]
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["apscheduler.*", "pulp.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
