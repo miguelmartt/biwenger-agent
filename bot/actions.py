@@ -29,12 +29,14 @@ u subir la cláusula de un jugador tuyo · s poner en venta un jugador tuyo.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from bidding.targets import free_market_only
 from bidding.valuation import bid_levels, spendable
 from config.settings import settings
+from core import services
 from core.client import BiwengerClient
 from core.redact import describe_error, redact
 
@@ -134,7 +136,12 @@ def _toggle(key: str, value: str) -> Reply:
     estado = "activada ✅" if value == "on" else "desactivada ⚪"
     extra = ""
     if key == "auto_clause" and value == "on":
-        extra = " (⚠️ usa un endpoint no confirmado del todo; vigílalo la primera vez.)"
+        set_setting(services.AUTO_CLAUSE_CONSENT_KEY, "1")
+        extra = (" ⚠️ Gasta saldo sin preguntarte cada vez, hasta "
+                 f"{settings.auto_clause_max_per_day} al día y sin tocar el colchón. Vigílala la primera "
+                 "vez: hace lo mismo que la app, pero aún no la he visto funcionar en una liga real.")
+    if key == "auto_lineup" and value == "on":
+        extra = " La pondré en las 4 horas antes del primer partido y te lo contaré."
     return f"⚙️ {TOGGLES[key]} {estado}.{extra}", None
 
 
@@ -213,10 +220,18 @@ def _ask(client: BiwengerClient, mode: str, pid: int, amount: int, owner: int | 
         if int(current) >= amount:
             return f"🛡️ La cláusula de {name} ya está en {_fmt(current)}€. No hace falta subirla.", None
         ref_price = int(current)
+        try:
+            cost = client.clause_raise_cost(pid, amount)
+        except ValueError as exc:
+            return f"🤷 No puedo subir la cláusula de {name}: {exc}.", None
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("No pude calcular lo que cuesta la cláusula (%s)", describe_error(exc))
+            return "⚠️ No he podido calcular lo que cuesta ahora mismo. Inténtalo en un rato.", None
 
     batch, ids = create_pending_actions([{
         "mode": mode, "player_id": pid, "player_name": name, "amount": amount,
         "owner_id": owner if mode == "c" else None, "ref_price": ref_price,
+        "cost": cost if mode == "u" else None,
     }])
     return _confirm(ids[0], batch=batch)
 
@@ -232,7 +247,7 @@ def _confirm_text(action) -> str:
                 f"del cierre de ESTE mercado ({_when(action.ref_until)}). Antes de pujar comprobaré tu saldo.")
     elif action.mode == "u":
         body = (f"🔔 Vas a {verbo} {name} de {_fmt(action.ref_price or 0)}€ a {amount}€ "
-                f"(para blindarlo). Gasta saldo.")
+                f"(para blindarlo). Te cuesta {_fmt(action.cost or 0)}€ de saldo.")
     elif action.mode == "s":
         body = (f"🔔 Vas a {verbo} {name} por {amount}€ en el mercado.\n"
                 f"(Reversible: puedes quitarlo antes del cierre.)")
@@ -297,6 +312,8 @@ def _changed(client: BiwengerClient, a) -> str | None:
                 return f"{name} ya no es de ese rival."
             if int(info.get("clause") or 0) != a.amount:
                 return f"la cláusula de {name} ha cambiado de {_fmt(a.amount)}€ a {_fmt(info.get('clause') or 0)}€."
+            if (info.get("locked_until") or 0) > time.time():
+                return f"la cláusula de {name} está bloqueada hasta el {_when(info['locked_until'])}."
             balance = client.get_balance()
             if a.amount > spendable(balance):
                 return (f"tu saldo ({_fmt(balance)}€) menos el colchón ({_fmt(margin)}€) no cubre "
@@ -310,8 +327,9 @@ def _changed(client: BiwengerClient, a) -> str | None:
                 current = int(owner.get("clause") or 0)
                 if current != a.ref_price:
                     return f"la cláusula de {name} ha cambiado de {_fmt(a.ref_price or 0)}€ a {_fmt(current)}€."
-                # Coste: no sabemos cuánto cobra Biwenger exactamente; se exige saldo para la subida entera.
-                cost = a.amount - current
+                cost = client.clause_raise_cost(a.player_id, a.amount, team)
+                if cost != a.cost:
+                    return f"subirla cuesta ahora {_fmt(cost)}€, no {_fmt(a.cost or 0)}€."
                 if cost > spendable(team.balance):
                     return (f"tu saldo ({_fmt(team.balance)}€) menos el colchón ({_fmt(margin)}€) no cubre "
                             f"la subida ({_fmt(cost)}€).")
@@ -345,7 +363,7 @@ def _execute(client: BiwengerClient, a) -> str:
             client.pay_clause(a.player_id, a.amount, owner_id=a.owner_id)
             accion = f"pago de cláusula de {name}"
         elif a.mode == "u":
-            client.raise_clause(a.player_id, a.amount)
+            client.raise_clause(a.player_id, a.amount, max_cost=a.cost)
             accion = f"subida de cláusula de {name}"
         elif a.mode == "s":
             client.list_for_sale(a.player_id, a.amount)
@@ -354,9 +372,8 @@ def _execute(client: BiwengerClient, a) -> str:
             return "Acción desconocida."
     except Exception as exc:  # noqa: BLE001
         logger.warning("Error ejecutando la acción %s (%s)", a.mode, describe_error(exc))
-        return (f"⚠️ No se pudo completar: {redact(str(exc))}.\nNo lo repito solo: si quieres "
-                f"intentarlo otra vez, vuelve a pedirlo. (Si acabamos de activar el modo real, "
-                f"avísame y reviso el formato.)")
+        return (f"⚠️ No se pudo completar: {redact(str(exc))}.\nNo lo repito solo: mira en Biwenger si "
+                f"ha llegado a hacerse y, si no, vuelve a pedirlo.")
 
     if settings.dry_run:
         return (

@@ -14,8 +14,10 @@ import html
 import json
 import logging
 import re
+import time
 
 import requests
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 
 from config.settings import settings
 from core.redact import describe_error
@@ -28,7 +30,13 @@ ALLOWED_UPDATES = ["message", "callback_query"]
 
 
 class TelegramError(RuntimeError):
-    """Fallo hablando con Telegram, con un texto que no incluye el token."""
+    """Fallo hablando con Telegram, con un texto que no incluye el token. `retry_after`: los
+    segundos que Telegram pide esperar, si los dice."""
+
+    def __init__(self, message: str, retry_after: int = 0) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
 
 # Un "botón" es (texto_visible, callback_data). Los botones pueden ir como lista plana
 # (uno por fila, el formato de siempre) o como lista de filas para ponerlos en cuadrícula.
@@ -62,6 +70,27 @@ def _inline_keyboard(buttons: Buttons | None) -> dict | None:
 TELEGRAM_MAX = 4000
 
 
+_TAG = re.compile(r"<(/?)([a-z]+)[^>]*>")
+
+
+def _split_html(text: str, limit: int = TELEGRAM_MAX) -> list[str]:
+    """Como `_split_text`, pero cada trozo es HTML válido por sí solo: las etiquetas que quedan
+    abiertas al cortar (<pre>, <b>…) se cierran y se vuelven a abrir en el siguiente."""
+    parts: list[str] = []
+    open_tags: list[str] = []
+    for chunk in _split_text(text, limit - 100):  # sitio para las etiquetas que se añaden
+        start = "".join(f"<{tag}>" for tag in open_tags)
+        for closing, tag in _TAG.findall(chunk):
+            if not closing:
+                open_tags.append(tag)
+            elif tag in open_tags:
+                open_tags.reverse()
+                open_tags.remove(tag)
+                open_tags.reverse()
+        parts.append(start + chunk + "".join(f"</{tag}>" for tag in reversed(open_tags)))
+    return parts
+
+
 def _split_text(text: str, limit: int = TELEGRAM_MAX) -> list[str]:
     """Parte un texto largo en trozos <= limit, respetando saltos de línea (y, si
     una sola línea es enorme, la corta en crudo)."""
@@ -92,15 +121,49 @@ def _plain(text: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
+# Cuántas veces se intenta un envío, y lo máximo que se espera entre intentos.
+SEND_ATTEMPTS = 3
+MAX_WAIT = 30
+
+
+def _retry_after(resp: requests.Response) -> int:
+    """Los segundos que Telegram pide esperar tras un 429 (0 si no dice nada)."""
+    try:
+        return int((resp.json().get("parameters") or {}).get("retry_after") or 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0
+
+
+def _never_sent(exc: requests.RequestException) -> bool:
+    """¿Falló antes de conectar? Entonces repetir el envío no puede duplicar el mensaje."""
+    if isinstance(exc, requests.exceptions.ConnectTimeout):
+        return True
+    reason = exc.args[0] if exc.args else None
+    return isinstance(getattr(reason, "reason", reason), (NewConnectionError, ConnectTimeoutError))
+
+
 def _post(method: str, payload: dict) -> requests.Response | None:
+    """Una llamada a Telegram. Se repite si no llegó a salir, si Telegram pide esperar (429) o si
+    responde 5xx. Si se cortó a medias no: el mensaje podría llegar dos veces."""
     base = _base()
     if not base:
         return None
-    try:
-        return requests.post(f"{base}/{method}", json=payload, timeout=10)
-    except requests.RequestException as exc:
-        logger.warning("Telegram %s falló: %s", method, describe_error(exc))
-        return None
+    resp = None
+    for attempt in range(1, SEND_ATTEMPTS + 1):
+        wait = 2 ** attempt
+        try:
+            resp = requests.post(f"{base}/{method}", json=payload, timeout=10)
+            if resp.status_code != 429 and resp.status_code < 500:
+                return resp
+            wait = _retry_after(resp) or wait
+        except requests.RequestException as exc:
+            logger.warning("Telegram %s falló: %s", method, describe_error(exc))
+            if not _never_sent(exc):
+                return None
+        if attempt == SEND_ATTEMPTS or wait > MAX_WAIT:
+            break
+        time.sleep(wait)
+    return resp
 
 
 def _send_with_fallback(method: str, payload: dict, is_html: bool) -> requests.Response | None:
@@ -116,13 +179,15 @@ def _send_with_fallback(method: str, payload: dict, is_html: bool) -> requests.R
     return resp
 
 
-def send_message(text: str, buttons: Buttons | None = None) -> None:
+def send_message(text: str, buttons: Buttons | None = None) -> bool:
+    """Manda un mensaje a tu chat. True si ha llegado entero."""
     if not _base() or not settings.telegram_chat_id:
         logger.warning("Telegram no configurado; mensaje no enviado:\n%s", text)
-        return
+        return False
     is_html = isinstance(text, Html)
-    parts = _split_text(text)
+    parts = _split_html(text) if is_html and len(text) > TELEGRAM_MAX else _split_text(text)
     kb = _inline_keyboard(buttons)
+    sent = True
     for i, part in enumerate(parts):
         payload = {"chat_id": settings.telegram_chat_id, "text": part,
                    "disable_web_page_preview": True}
@@ -130,8 +195,11 @@ def send_message(text: str, buttons: Buttons | None = None) -> None:
         if kb and i == len(parts) - 1:
             payload["reply_markup"] = kb
         resp = _send_with_fallback("sendMessage", payload, is_html)
-        if resp is not None and resp.status_code != 200:
-            logger.error("Fallo enviando mensaje a Telegram: %s", resp.text[:200])
+        if resp is None or resp.status_code != 200:
+            sent = False
+            if resp is not None:
+                logger.error("Fallo enviando mensaje a Telegram: %s", resp.text[:200])
+    return sent
 
 
 def edit_message(message_id: int, text: str, buttons: Buttons | None = None) -> None:
@@ -194,5 +262,5 @@ def get_updates(offset: int | None, timeout: int = 30) -> list[dict]:
     except requests.RequestException as exc:
         raise TelegramError(f"getUpdates falló: {describe_error(exc)}") from None
     if resp.status_code != 200:
-        raise TelegramError(f"getUpdates respondió {resp.status_code}")
+        raise TelegramError(f"getUpdates respondió {resp.status_code}", _retry_after(resp))
     return resp.json().get("result", []) or []

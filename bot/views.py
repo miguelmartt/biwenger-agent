@@ -16,18 +16,16 @@ from bot.telegram_bot import Html
 from config.settings import settings
 from core import services
 from core.client import BiwengerClient
-from core.models import Player, Position
-from lineup.optimizer import best_lineup
-from lineup.predictor import predict
+from core.models import STATUS_LABELS, Player, Position
+from core.redact import describe_error
+from lineup.optimizer import LINES as FIELD_LINES
 
 logger = logging.getLogger(__name__)
 
 TZ = ZoneInfo("Europe/Madrid")
 WEEKDAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-LINES = [(Position.GOALKEEPER, "POR"), (Position.DEFENDER, "DEF"), (Position.MIDFIELDER, "MED"),
-         (Position.FORWARD, "DEL")]
-STATUS_ICON = {"injured": "🤕", "sanctioned": "🟥", "suspended": "🟥", "doubt": "⚠️"}
+LINES = list(zip(FIELD_LINES, ("POR", "DEF", "MED", "DEL"), strict=True))
 
 
 # ---------------------------------------------------------------------- #
@@ -92,13 +90,16 @@ def countdown(seconds: float) -> str:
     return f"{mins} min"
 
 
-def _line_of(player: Player) -> str:
-    return next((label for pos, label in LINES if pos == player.position), "—")
+def status_label(player: Player) -> tuple[str, str] | None:
+    """(icono, texto) si le pasa algo; None si está disponible."""
+    if not (player.is_injured_or_suspended or player.is_doubtful):
+        return None
+    return STATUS_LABELS.get(player.status, ("🚫", "no disponible"))
 
 
 def _status(player: Player) -> str:
-    icon = STATUS_ICON.get(player.status or "")
-    return f" {icon}" if icon else ""
+    label = status_label(player)
+    return f" {label[0]}" if label else ""
 
 
 def _first_fixture(fixtures: dict, player: Player):
@@ -140,12 +141,9 @@ def round_status_line(active: dict | None, games: list[dict], now: float | None 
 # Vistas
 # ---------------------------------------------------------------------- #
 def lineup_view(client: BiwengerClient, catalog: dict[int, Player] | None = None) -> Html:
-    catalog = catalog if catalog is not None else client.get_all_players()
-    players = services.enriched_squad(client, catalog)
-    result = best_lineup(players)
-    ep = {p.id: predict(p) for p in players}
-    counts, n_managers = services._safe_ownership_counts(client)
-    captain = services.best_captain(result.starters, ep, counts, n_managers) or result.captain
+    plan = services.plan_lineup(client, catalog)
+    result, ep = plan.result, plan.expected
+    captain, striker = result.captain, result.striker
     fixtures = client.get_team_fixtures(weeks=1)
     active, games = _round_games(client)
 
@@ -153,27 +151,39 @@ def lineup_view(client: BiwengerClient, catalog: dict[int, Player] | None = None
     out = [f"⚽ <b>Alineación para {title}</b>",
            f"{esc(result.formation)} · <b>{points(result.total_expected_points)} pts</b> esperados"]
     if captain:
-        rare = counts and n_managers and counts.get(int(captain.id), 0) <= 1
-        out.append(f"⭐ Capitán: <b>{esc(captain.name)}</b>" + (" · casi nadie más lo tiene" if rare else ""))
+        out.append(f"⭐ Capitán: <b>{esc(captain.name)}</b>"
+                   + (" · casi nadie más lo tiene" if plan.captain_is_rare else ""))
+    if plan.paid_captain:
+        out.append(f"⭐ Mejor capitán: <b>{esc(plan.paid_captain.name)}</b> ({plan.paid_note})")
+    if striker:
+        out.append(f"🎯 Ariete: <b>{esc(striker.name)}</b> (+3 si marca)")
+    if result.holes:
+        out.append(f"⚠️ Te faltan <b>{result.holes}</b> para completar el once: cada hueco resta 4 puntos")
     starters = {p.id for p in result.starters}
     for pos, label in LINES:
-        line = sorted((p for p in result.starters if p.position == pos), key=lambda p: -ep.get(p.id, 0))
+        line = [p for p in result.starters if result.line_of[p.id] == pos]
         if not line:
             continue
         out += ["", f"<b>{label}</b>"]
         for p in line:
             fx = _first_fixture(fixtures, p)
             light = services._difficulty_emoji(fx.difficulty if fx else None)
-            star = " ⭐" if captain and p.id == captain.id else ""
-            out.append(f"{light} {esc(p.name)}{star}{_status(p)} · {points(ep.get(p.id, 0))} · {_rival(fx)}")
-    bench = [p for p in players if p.id not in starters]
+            star = " ⭐" if p is captain else " 🎯" if p is striker else ""
+            moved = f" (es {_position_name(p)})" if p.position != pos else ""
+            out.append(f"{light} {esc(p.name)}{star}{_status(p)}{moved} · {points(ep.get(p.id, 0))} · {_rival(fx)}")
+    bench = [p for p in plan.players if p.id not in starters]
     if bench:
         out += ["", "🪑 Banquillo: " + ", ".join(f"{esc(p.name)}{_status(p)}" for p in bench)]
     first = min((g["date"] for g in games if g.get("date") and g.get("status") != "finished"), default=0)
     if first and first > time.time():
         out.append(f"⏰ Primer partido {when(first)}")
-    out += ["", "<i>🟢 rival fácil · 🟡 normal · 🔴 difícil · puntos esperados</i>"]
+    out += ["", "<i>🟢 rival fácil · 🟡 normal · 🔴 difícil · ⚪ sin dato · puntos esperados</i>"]
     return Html("\n".join(out))
+
+
+def _position_name(player: Player) -> str:
+    return {Position.GOALKEEPER: "portero", Position.DEFENDER: "defensa",
+            Position.MIDFIELDER: "medio"}.get(player.position, "delantero")
 
 
 def squad_view(client: BiwengerClient, catalog: dict[int, Player] | None = None) -> Html:
@@ -235,7 +245,7 @@ def round_view(client: BiwengerClient, catalog: dict[int, Player] | None = None)
     mine = services.enriched_squad(client, catalog)
     by_team: dict[int, list[str]] = {}
     for p in mine:
-        by_team.setdefault(p.team_id, []).append(p.name)
+        by_team.setdefault(p.team_id or 0, []).append(p.name)
 
     out = [round_status_line(active, games), ""]
     for g in games:
@@ -244,9 +254,10 @@ def round_view(client: BiwengerClient, catalog: dict[int, Player] | None = None)
             score = f"{home.get('score')}-{away.get('score')}"
             head = f"✅ {esc(home.get('name', '?'))} {score} {esc(away.get('name', '?'))}"
         else:
-            head = f"{when(g['date']) if g.get('date') else '—'} · {esc(home.get('name', '?'))} – {esc(away.get('name', '?'))}"
+            start = when(g["date"]) if g.get("date") else "—"
+            head = f"{start} · {esc(home.get('name', '?'))} – {esc(away.get('name', '?'))}"
         out.append(head)
-        yours = by_team.get(home.get("id"), []) + by_team.get(away.get("id"), [])
+        yours = [name for side in (home, away) for name in by_team.get(side.get("id") or 0, [])]
         if yours:
             out.append("   👤 " + ", ".join(esc(n) for n in yours))
     playing = {(g.get(side) or {}).get("id") for g in games for side in ("home", "away")}
@@ -269,13 +280,13 @@ def daily_report(client: BiwengerClient) -> Html:
         if me:
             out += ["", "🏆 " + position_line(rows, me)]
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Parte: sin clasificación (%s)", exc)
+        logger.warning("Parte: sin clasificación (%s)", describe_error(exc))
 
     try:
         active, games = _round_games(client)
         out += ["", round_status_line(active, games, now)]
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Parte: sin jornada (%s)", exc)
+        logger.warning("Parte: sin jornada (%s)", describe_error(exc))
 
     team = client.get_my_team()
     players = services._enrich(client, team.player_ids, catalog, owned=True)
@@ -284,34 +295,37 @@ def daily_report(client: BiwengerClient) -> Html:
     out += ["", f"💰 Saldo <b>{money(team.balance)}</b> · plantilla {money(value)} ({change(delta)} ayer)"]
 
     alerts = []
+    if team.balance < 0:
+        alerts.append("🔴 <b>Saldo negativo</b>: si sigues así cuando empiece la jornada, no puntúas")
     for p in players:
-        if p.is_injured_or_suspended:
-            label = {"injured": "lesionado", "doubt": "en duda"}.get(p.status, "sancionado")
-            alerts.append(f"{STATUS_ICON.get(p.status, '⚠️')} {esc(p.name)} {label}")
+        label = status_label(p)
+        if label:
+            alerts.append(f"{label[0]} {esc(p.name)} {label[1]}")
     try:
         offers = client.get_offers()
         if offers:
             alerts.append(f"📨 {len(offers)} oferta{'s' if len(offers) != 1 else ''} por tus jugadores")
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Parte: sin ofertas (%s)", exc)
+        logger.warning("Parte: sin ofertas (%s)", describe_error(exc))
     try:
         urgent = [r for r in services.sell_recommendations(client, catalog)
                   if r["urgency"] >= services.SELL_ALERT_MIN_URGENCY]
         for rec in urgent[:3]:
             alerts.append(f"📉 {esc(rec['player'].name)}: {esc(', '.join(rec['reasons']))} · plantéate venderlo")
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Parte: sin timing de ventas (%s)", exc)
+        logger.warning("Parte: sin timing de ventas (%s)", describe_error(exc))
     if alerts:
         out += ["", "<b>Avisos</b>"] + [f"• {a}" for a in alerts]
 
     try:
-        result = best_lineup(players)
-        captain = result.captain
-        if captain:
-            out += ["", f"⭐ Capitán sugerido: <b>{esc(captain.name)}</b> · "
-                        f"once de {points(result.total_expected_points)} pts esperados"]
+        plan = services.plan_lineup(client, catalog, with_rivals=False)
+        captain = plan.result.captain or plan.paid_captain
+        who = f"⭐ Capitán sugerido: <b>{esc(captain.name)}</b> · " if captain else "⚽ "
+        out += ["", f"{who}once de {points(plan.result.total_expected_points)} pts esperados"]
+        if plan.result.holes:
+            out.append(f"⚠️ Te faltan {plan.result.holes} jugadores para completar el once")
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Parte: sin alineación (%s)", exc)
+        logger.warning("Parte: sin alineación (%s)", describe_error(exc))
     return Html("\n".join(out))
 
 

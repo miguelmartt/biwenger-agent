@@ -1,6 +1,6 @@
 """Motor de auto-puja ("sniping") pre-autorizado.
 
-el usuario marca objetivos con un tope de precio; el bot puja por ellos en el
+El usuario marca objetivos con un tope de precio; el bot puja por ellos en el
 último minuto antes de que cierre el mercado, dentro de ese tope. Sigue siendo
 decisión del usuario (autoriza de antemano con límite), pero le quita el tener
 que estar pendiente del cierre. Solo actúa sobre el mercado libre (nunca por
@@ -46,7 +46,7 @@ def process_snipes(client: BiwengerClient) -> list[str]:
         return []
 
     # Solo mercado libre (regla: nunca jugadores que venden compañeros).
-    listings = {l.player_id: l for l in free_market_only(client.get_market())}
+    listings = {listing.player_id: listing for listing in free_market_only(client.get_market())}
     now = time.time()
     messages: list[str] = []
     balance: int | None = None   # se lee una vez, y solo si hay que pujar
@@ -58,6 +58,8 @@ def process_snipes(client: BiwengerClient) -> list[str]:
         name = target.player_name
         amount = int(target.max_bid)  # pujamos el tope autorizado (maximiza ganar la subasta)
         listing = listings.get(pid)
+        if listing is not None and listing.until.timestamp() <= now:
+            listing = None  # sigue en la lista, pero ese mercado ya ha cerrado
 
         if target.listing_until is None:
             # Marcado con una versión anterior, sin atarlo a un anuncio: no se puja a ciegas.
@@ -114,10 +116,11 @@ def process_snipes(client: BiwengerClient) -> list[str]:
             messages.append(f"⚠️ No pude pujar por {name}: {redact(str(exc))}")
             continue
         committed += amount
-        mark_snipe(pid, "done", f"pujado {amount}")
         if settings.dry_run:
+            mark_snipe(pid, "simulated", f"simulado {amount}")
             messages.append(f"🎯 [MODO PRUEBA] Pujaría por {name}: {_fmt(amount)}€ (cierre inminente).")
         else:
+            mark_snipe(pid, "done", f"pujado {amount}")
             messages.append(f"🎯 ¡Sniping! He pujado por {name}: {_fmt(amount)}€ justo antes "
                             f"del cierre, como autorizaste.")
 

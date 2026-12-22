@@ -2,7 +2,7 @@
 timing de ventas y su dedup proactivo."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from core.models import MarketListing, Player, Position, TeamState, UpcomingFixture
 from core.services import (
@@ -79,7 +79,7 @@ class _Client:
 
     def get_market(self):
         return [MarketListing(player_id=p.id, price=p.price,
-                              until=datetime.now(timezone.utc), seller_id=None) for p in self._market]
+                              until=datetime.now(UTC), seller_id=None) for p in self._market]
 
     def get_team_fixtures(self, weeks=5):
         return self._fixtures

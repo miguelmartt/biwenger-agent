@@ -47,9 +47,8 @@ def analyze_trend(price_history: list[tuple[int, int]]) -> Trend:
     change_3d = _pct(last, prices[-4] if len(prices) >= 4 else prices[0])
     change_7d = _pct(last, prices[-8] if len(prices) >= 8 else prices[0])
 
-    # Pendiente reciente (últimas dos variaciones) para proyectar y detectar techo.
+    # Pendiente reciente (la última variación) para proyectar y detectar techo.
     recent_slope = prices[-1] - prices[-2]
-    prev_slope = prices[-2] - prices[-3]
 
     if change_3d >= MOVE_THRESHOLD_PCT:
         state = "subiendo"

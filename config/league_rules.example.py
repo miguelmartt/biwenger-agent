@@ -43,8 +43,8 @@ CLAUSE_MAX_PER_MANAGER = 3
 
 # Zona de castigo: multa en € por PUESTO de la clasificación de la jornada.
 # Ej. liga de 10: los 3 últimos pagan. En empates dentro de la zona, la suma de
-# las multas de los puestos afectados se reparte a partes iguales. Es ORIENTATIVO
-# (reconstruido; confírmalo en la app antes de cobrar de verdad).
+# las multas de los puestos afectados se reparte a partes iguales. Se calcula con los
+# puntos oficiales de la jornada.
 PUNISHMENT_ENABLED = True
 PUNISHMENT_BY_POSITION = {8: 1, 9: 2, 10: 3}
 # Reinicio de 2ª vuelta y margen sin sanciones tras él (0 para desactivar).

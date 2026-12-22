@@ -72,8 +72,7 @@ def fixture_calendar_message(client: BiwengerClient, weeks: int = 5,
                 "(Biwenger lo publica cuando se acerca la jornada).")
 
     # Rachas con dato de dificultad, ordenadas de más fácil a más difícil.
-    rated = [r for r in rows if r[2] is not None]
-    rated.sort(key=lambda r: r[2])
+    rated = sorted(((p, run, rating) for p, run, rating in rows if rating is not None), key=lambda r: r[2])
 
     def _line(p, run, rating):
         emojis = "".join(_difficulty_emoji(f.difficulty) for f in run)
@@ -82,8 +81,8 @@ def fixture_calendar_message(client: BiwengerClient, weeks: int = 5,
 
     lines = [f"📅 Calendario — próximas {weeks} jornadas de tu equipo:", ""]
 
-    faciles = [r for r in rated if r[2] is not None and r[2] < 45][:5]
-    duras = [r for r in rated if r[2] is not None and r[2] > 58][-5:]
+    faciles = [r for r in rated if r[2] < 45][:5]
+    duras = [r for r in rated if r[2] > 58][-5:]
 
     if faciles:
         lines.append("✅ Racha fácil (aprovéchalos / candidatos a capitán):")

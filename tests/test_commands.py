@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
 from bot import actions
-from bot.commands import handle_command
 from bot.actions import handle_callback
+from bot.commands import handle_command
 from core.models import MarketListing, TeamState
 
 UNTIL = int(time.time()) + 3600
@@ -35,7 +35,7 @@ class _FakeClient:
 
     def get_market(self):
         return [MarketListing(player_id=12345, price=150000,
-                              until=datetime.fromtimestamp(UNTIL, tz=timezone.utc))]
+                              until=datetime.fromtimestamp(UNTIL, tz=UTC))]
 
     def get_my_team(self):
         return TeamState(team_id=1, name="Yo", balance=20_000_000, player_ids=[12345],
@@ -68,7 +68,7 @@ def test_ask_button_requests_confirmation():
     assert "¿Confirmas?" in text
     labels = [b[0] for b in buttons]
     datas = [b[1] for b in buttons]
-    assert any("Sí" in l for l in labels)
+    assert any("Sí" in label for label in labels)
     # El botón de confirmar solo lleva el id de la acción guardada, no el importe.
     do = [d for d in datas if d.startswith("do:")]
     assert len(do) == 1 and len(do[0].split(":")) == 2 and "2000000" not in do[0]
@@ -93,7 +93,7 @@ def test_execute_in_dry_run_does_not_act():
 
 def test_bid_selector_offers_levels():
     # Pulsar 'Fichar' abre el selector con niveles competitiva/fuerte/mínima.
-    text, buttons = handle_callback("bid:12345:150000", _FakeClient())
+    _, buttons = handle_callback("bid:12345:150000", _FakeClient())
     labels = " ".join(b[0] for b in buttons)
     assert "Competitiva" in labels and "Fuerte" in labels
     # Ningún nivel puja directamente: todos abren la confirmación.

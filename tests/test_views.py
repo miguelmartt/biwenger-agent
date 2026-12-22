@@ -51,7 +51,7 @@ def test_position_line():
         "Vas <b>2.º</b> de 3 con 946 pts · a 34 del líder · 6 por encima del 3.º"
     )
     leader = dict(STANDINGS[0], me=True)
-    assert "34 pts de ventaja sobre el 2.º" in views.position_line([leader] + STANDINGS[1:], leader)
+    assert "34 pts de ventaja sobre el 2.º" in views.position_line([leader, *STANDINGS[1:]], leader)
 
 
 class _Client:
