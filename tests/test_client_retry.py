@@ -11,7 +11,7 @@ from tenacity import wait_none
 from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
 
 import core.session
-from core.client import BiwengerAuthError, BiwengerClient
+from core.client import BiwengerAuthError, BiwengerClient, BiwengerTokenExpired
 
 
 @pytest.fixture(autouse=True)
@@ -126,6 +126,13 @@ def _login_client(outcomes):
 
     client._session.post = post
     return client, posts
+
+
+def test_without_an_account_biwenger_is_not_asked():
+    client, posts = _login_client([_Resp(400)])
+    with pytest.raises(BiwengerTokenExpired, match="Falta tu cuenta"):
+        client.get_balance()
+    assert posts == []
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 429])
