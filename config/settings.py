@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
@@ -9,8 +10,26 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def _bool(name: str, default: bool = False) -> bool:
-    return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
+def _bool(name: str, default: bool) -> bool:
+    """Un sí o no del entorno. Vacío o con algo que no se entiende vale el valor por defecto: así un
+    DRY_RUN mal escrito deja el modo prueba, nunca el real."""
+    value = os.getenv(name, "").strip().lower()
+    if value in {"1", "true", "yes", "y", "on", "si", "sí"}:
+        return True
+    if value in {"0", "false", "no", "n", "off"}:
+        return False
+    return default
+
+
+def _int(name: str, default: int) -> int:
+    """Un número entero del entorno. Admite separadores de miles (1.000.000 o 1_000_000)."""
+    value = os.getenv(name, "").strip()
+    if not value:
+        return default
+    try:
+        return int(re.sub(r"[._\s]", "", value))
+    except ValueError:
+        raise SystemExit(f"{name} tiene que ser un número entero, no «{value}». Revisa el .env.") from None
 
 
 @dataclass(frozen=True)
@@ -31,12 +50,12 @@ class Settings:
     # Opcional: nombre para personalizar el saludo diario. Vacío = saludo genérico.
     owner_name: str = os.getenv("OWNER_NAME", "")
 
-    database_url: str = os.getenv("DATABASE_URL", "sqlite:///./biwenger.db")
+    database_url: str = os.getenv("DATABASE_URL") or "sqlite:///./biwenger.db"
 
     dry_run: bool = _bool("DRY_RUN", True)
-    budget_safety_margin: int = int(os.getenv("BUDGET_SAFETY_MARGIN", "1000000"))
+    budget_safety_margin: int = _int("BUDGET_SAFETY_MARGIN", 1_000_000)
     # Tope de subidas de cláusula automáticas (/auto) que se intentan al día, salgan bien o mal.
-    auto_clause_max_per_day: int = int(os.getenv("AUTO_CLAUSE_MAX_PER_DAY", "1"))
+    auto_clause_max_per_day: int = _int("AUTO_CLAUSE_MAX_PER_DAY", 1)
 
 
 settings = Settings()
