@@ -7,14 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
+A demo anyone can try in a minute, a points predictor that is measured and beats the previous
+one, and the repair of what was failing in a real league: the gameweek summary and the learning.
+
+### Added
+- **Demo mode.** `python main.py --demo` opens a made-up league in your console, with the same
+  commands and buttons as Telegram. No Biwenger account, no bot and no network.
+- **Install check.** `python main.py --check` tries your configuration, Biwenger and Telegram
+  without changing anything, says what is wrong and lists your leagues with their ids.
+- **Your league's rules.** The line-up now follows them: formations, players out of position,
+  players per club and the captain's price cap. It also picks the **striker**. In free leagues,
+  where the captain and the striker cost Biwenger credits, it only tells you who it would pick.
+- **Fuller gameweek summary**: your official points and position, the captain, the striker, who
+  didn't play, what was expected of your XI and the quiniela hits.
+- **The predictor says how accurate it is.** `/aprendizaje` and `python main.py --evaluate` compare
+  it with a plain season average in your own league, and `tools/backtest.py` measures it with past
+  matches.
+- `ARCHITECTURE.md` and `DEPLOY_VPS.md` in English, with a tested way to back up the database.
+- Contract tests with anonymized Biwenger responses. In the CI, linter (ruff), types (mypy), Python
+  3.14 and a weekly check of the dependencies for known vulnerabilities.
+
+### Fixed
+- **The gameweek summary failed every week** with `unhashable type: 'dict'`, since Biwenger sends the
+  captain as an object. It now arrives once per gameweek, as soon as the points are official, and not
+  only on Mondays.
+- **The predictor never learned**: its predictions never got their real points. They are filled in
+  every night, and midweek gameweeks count too.
+- **Every action now sends exactly what Biwenger's web app sends.** Raising a clause, putting a player
+  up for sale, withdrawing him, accepting an offer and setting the line-up were sent differently.
+  Raising a clause also shows what it costs and checks it again before spending.
+- Player points come from the player's detail and yours from the official table. The ones of
+  Biwenger's round endpoint change on every request.
+- Gameweeks follow the order of the season, not their ids, and a postponed part counts in the
+  gameweek it belongs to.
+- With too few players available there was no line-up at all; now it picks the best one possible and
+  says how many are missing.
+- Clauses that can't be paid yet are not suggested, and a market listing that has just closed gets no
+  bid. An auto-bid whose answer was lost counts as spent, because it may have arrived.
+- Telegram: messages that never left are sent again, the digest is only cleared once it has arrived,
+  long messages are split without breaking their format, and short outages no longer fill the log.
+- When Biwenger rejects something, the bot tells you the reason Biwenger gives. A missing account, a
+  network failure or an unusable database are explained in plain words too.
+- `.env.example` works without Docker too: it pointed to a folder that only exists in the container.
+
 ### Changed
-- The lineup solver is **HiGHS** (`highspy` 1.13.0, through `PuLP[highs]`) instead of the CBC
-  binary bundled with PuLP, which is deprecated and goes away in PuLP 4.0. HiGHS solves inside the
-  process, with no external binary or temporary files, so the image no longer needs to make CBC
-  executable at build time. It adds 2.5 MB; the alternative PuLP suggests, `cbcbox`, is 191 MB.
-- The lineup variables are created with `prob.add_variable()`, the PuLP 4.0 API, and a starter is
-  any binary above 0.5, so the solver's integrality tolerance can't drop a player.
-- The README badge says Python 3.12+, what `requirements.lock` needs (numpy 2.5.2).
+- **New points prediction**: the whole season instead of the last five gameweeks, pulled towards what
+  players of that position and price usually score, times the chance of playing. With 209 players and 17
+  gameweeks, its typical error goes from 3.41 to 3.14 points per player and the XI it picks scores 44.3
+  points per gameweek instead of 42.5. The [README](README.md#how-well-does-it-predict) tells how it is
+  measured and its limits.
+- The predictor only calibrates itself if that wins on gameweeks it had not seen.
+- The line-up solver is **HiGHS** (`highspy`, through `PuLP[highs]`) instead of the CBC binary bundled
+  with PuLP, which is deprecated and goes away in PuLP 4.0. It solves inside the process, with no
+  external binary or temporary files.
+- `core/client.py` and `core/services.py` are split by responsibility.
+- One price snapshot per player and day instead of one every half hour, and fewer requests to Biwenger.
+- `pandas` and `pydantic` are gone: nothing used them. The image goes from 488 to 377 MB.
+- The container stops at once (`init: true` in `docker-compose.yml`).
+
+### Security
+- `certifi` and `urllib3` updated: the versions in use had four known vulnerabilities, one of them
+  critical.
+- `requirements.lock` carries the hash of every package, and the image installs nothing else.
+- The agent never spends Biwenger **credits**, which cost real money: it refuses any line-up that would.
+- An empty or mistyped `DRY_RUN` stays in test mode. It used to turn real mode on.
+- Tokens and passwords are also masked in the error messages the bot sends you.
+
+### Upgrading from 1.0.0
+- `git pull && docker compose build --pull && docker compose up -d`. The database updates itself on
+  start and your `.env` stays as it is.
+- If you had auto clause-raising on, it is switched off with a notice: it now does spend your balance, so
+  turn it on again in `/auto` if you want it.
+- The new predictor starts counting from zero. It needs six gameweeks to decide whether to calibrate
+  itself.
+- Real mode now needs an explicit `DRY_RUN=false`.
 
 ## [1.0.0] - 2026-10-31
 
@@ -92,4 +160,6 @@ First public release (MIT, README in English and Spanish).
 - A points predictor that calibrates itself.
 - Daily summary and a detector of league-rule infractions (added on 2026-08-15).
 
+[Unreleased]: https://github.com/miguelmartt/biwenger-agent/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/miguelmartt/biwenger-agent/releases/tag/v1.1.0
 [1.0.0]: https://github.com/miguelmartt/biwenger-agent/releases/tag/v1.0.0
