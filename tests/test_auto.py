@@ -52,7 +52,7 @@ class _Client:
         return {p.id: p for p in self._mine}
 
     def get_my_team(self):
-        return TeamState(team_id=1, name="Hustle Hard", balance=self._balance,
+        return TeamState(team_id=1, name="Mi Equipo FC", balance=self._balance,
                          player_ids=[p.id for p in self._mine], owned=self._owned)
 
     def get_player(self, pid):
