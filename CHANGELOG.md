@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-22
+
+Biwenger limits how many requests an account can make, and past that it refuses them for hours. The
+agent went over that number on a day with matches. Now it asks for a fraction, and stops when told to.
+
+### Fixed
+- **Far fewer requests with your account.** Players, gameweeks and matches are read without it, from the
+  public server Biwenger's own web app uses. Your rivals' squads are read every three hours instead of
+  every half hour, and following a match no longer reads your squad each time. In a made-up league of 13
+  managers, a Saturday with matches goes from more than 1,200 requests to about 210.
+- **A pending auto-bid no longer reads the market every minute for hours**, which could use up the limit
+  before the market closed. It looks right before the closing time. With one pending, that same Saturday
+  went over 2,400 requests; now it stays at about 210.
+- **When Biwenger says "too many requests", the agent stops until the time Biwenger gives**, also after a
+  restart. It used to insist, and that pushes the time back. You get one message when it happens and
+  another when it is over, instead of one per job.
+
 ## [1.1.0] - 2026-12-22
 
 A demo anyone can try in a minute, a points predictor that is measured and beats the previous
@@ -167,6 +184,7 @@ First public release (MIT, README in English and Spanish).
 - A points predictor that calibrates itself.
 - Daily summary and a detector of league-rule infractions (added on 2026-08-15).
 
-[Unreleased]: https://github.com/miguelmartt/biwenger-agent/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/miguelmartt/biwenger-agent/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/miguelmartt/biwenger-agent/releases/tag/v1.1.1
 [1.1.0]: https://github.com/miguelmartt/biwenger-agent/releases/tag/v1.1.0
 [1.0.0]: https://github.com/miguelmartt/biwenger-agent/releases/tag/v1.0.0

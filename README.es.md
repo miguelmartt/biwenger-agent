@@ -273,8 +273,11 @@ Automatizar tu cuenta puede entrar en conflicto con los términos de uso de
 Biwenger. El riesgo real es que te baneen la cuenta, no uno legal, pero:
 
 - Empieza en **modo prueba** (`DRY_RUN=true`) hasta que confíes en la lógica.
-- No lo hagas preguntar más a menudo. Lee tu liga cada 30 minutos, los partidos cada 5 mientras
-  se juegan, y el mercado cada minuto solo si tienes una auto-puja pendiente.
+- No lo hagas preguntar más a menudo. Biwenger limita las peticiones de cada cuenta (a 500, cuando
+  topamos con el límite en diciembre de 2026) y al pasarse deja de atenderla durante horas. El
+  agente lee los jugadores y los partidos sin tu cuenta, como hace la web de Biwenger, y la usa solo
+  para lo de tu liga: unas 210 peticiones en un día con partidos, en una liga de 13. Si Biwenger
+  dice basta, para hasta la hora que le da y te avisa.
 
 Este proyecto es una herramienta personal y educativa, sin relación con Biwenger
 ni con AS. "Biwenger" es marca de sus respectivos propietarios.

@@ -271,8 +271,11 @@ Automating your account may conflict with Biwenger's terms of use. The real risk
 is an account ban, not a legal one, but:
 
 - Start in **test mode** (`DRY_RUN=true`) until you trust the logic.
-- Don't make it poll more. It reads your league every 30 minutes, the matches every 5 while
-  they are being played, and the market every minute only while you have an auto-bid pending.
+- Don't make it poll more. Biwenger limits the requests of each account (to 500, when we reached
+  the limit in December 2026) and past that it refuses them for hours. The agent reads players and
+  matches without your account, as Biwenger's web app does, and uses it only for your league: about
+  210 requests on a day with matches, in a league of 13. If Biwenger says stop, it stops until the
+  time it is given, and tells you.
 
 This is a personal, educational tool, unaffiliated with Biwenger or AS.
 "Biwenger" is a trademark of its respective owners.
