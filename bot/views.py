@@ -17,6 +17,7 @@ from config.settings import settings
 from core import services
 from core.client import BiwengerClient
 from core.models import STATUS_LABELS, Player, Position
+from core.parsers import first_kickoff
 from core.redact import describe_error
 from lineup.optimizer import LINES as FIELD_LINES
 
@@ -102,11 +103,6 @@ def _status(player: Player) -> str:
     return f" {label[0]}" if label else ""
 
 
-def _first_fixture(fixtures: dict, player: Player):
-    upcoming = fixtures.get(player.team_id) or []
-    return upcoming[0] if upcoming else None
-
-
 def _rival(fixture) -> str:
     if fixture is None:
         return "sin partido"
@@ -137,6 +133,14 @@ def round_status_line(active: dict | None, games: list[dict], now: float | None 
     return f"✅ <b>{name}</b> terminada"
 
 
+def _coming_lines(client: BiwengerClient, games: list[dict], now: float | None = None) -> list[str]:
+    """Cuando ya se ha jugado todo, qué jornada viene después."""
+    if not games or any(g.get("status") != "finished" for g in games):
+        return []
+    coming = client.get_coming_round()
+    return [round_status_line(coming, coming.get("games") or [], now)] if coming else []
+
+
 # ---------------------------------------------------------------------- #
 # Vistas
 # ---------------------------------------------------------------------- #
@@ -144,10 +148,9 @@ def lineup_view(client: BiwengerClient, catalog: dict[int, Player] | None = None
     plan = services.plan_lineup(client, catalog)
     result, ep = plan.result, plan.expected
     captain, striker = result.captain, result.striker
-    fixtures = client.get_team_fixtures(weeks=1)
-    active, games = _round_games(client)
+    coming, fixtures = client.get_coming_round(for_lineup=True), client.get_next_fixtures()
 
-    title = esc((active or {}).get("name") or "la jornada")
+    title = esc((coming or {}).get("name") or "la próxima jornada")
     out = [f"⚽ <b>Alineación para {title}</b>",
            f"{esc(result.formation)} · <b>{points(result.total_expected_points)} pts</b> esperados"]
     if captain:
@@ -166,7 +169,7 @@ def lineup_view(client: BiwengerClient, catalog: dict[int, Player] | None = None
             continue
         out += ["", f"<b>{label}</b>"]
         for p in line:
-            fx = _first_fixture(fixtures, p)
+            fx = fixtures.get(p.team_id or 0)
             light = services._difficulty_emoji(fx.difficulty if fx else None)
             star = " ⭐" if p is captain else " 🎯" if p is striker else ""
             moved = f" (es {_position_name(p)})" if p.position != pos else ""
@@ -174,8 +177,8 @@ def lineup_view(client: BiwengerClient, catalog: dict[int, Player] | None = None
     bench = [p for p in plan.players if p.id not in starters]
     if bench:
         out += ["", "🪑 Banquillo: " + ", ".join(f"{esc(p.name)}{_status(p)}" for p in bench)]
-    first = min((g["date"] for g in games if g.get("date") and g.get("status") != "finished"), default=0)
-    if first and first > time.time():
+    first = first_kickoff(coming)
+    if first > time.time():
         out.append(f"⏰ Primer partido {when(first)}")
     out += ["", "<i>🟢 rival fácil · 🟡 normal · 🔴 difícil · ⚪ sin dato · puntos esperados</i>"]
     return Html("\n".join(out))
@@ -264,6 +267,8 @@ def round_view(client: BiwengerClient, catalog: dict[int, Player] | None = None)
     without = [p.name for p in mine if p.team_id not in playing]
     if without:
         out += ["", "🚫 Sin partido: " + ", ".join(esc(n) for n in without)]
+    for line in _coming_lines(client, games):
+        out += ["", line]
     return Html("\n".join(out))
 
 
@@ -284,7 +289,7 @@ def daily_report(client: BiwengerClient) -> Html:
 
     try:
         active, games = _round_games(client)
-        out += ["", round_status_line(active, games, now)]
+        out += ["", round_status_line(active, games, now), *_coming_lines(client, games, now)]
     except Exception as exc:  # noqa: BLE001
         logger.warning("Parte: sin jornada (%s)", describe_error(exc))
 

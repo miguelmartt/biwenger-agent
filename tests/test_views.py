@@ -1,11 +1,13 @@
 """Tests de las vistas del bot: formato de importes y fechas, la clasificación y el parte diario."""
 from __future__ import annotations
 
+import time
 from datetime import datetime
 
 from bot import views
 from core import services
 from core.models import Player, Position, TeamState
+from demo.api import DAY, DemoApi, demo_client
 
 NOW = datetime(2026, 10, 31, 9, 0, tzinfo=views.TZ).timestamp()  # sábado 31 oct, 9:00
 
@@ -36,6 +38,25 @@ def test_round_status_line():
     done = [{"date": NOW - 3600, "status": "finished"}]
     assert "terminada" in views.round_status_line(active, done, NOW)
     assert "No hay jornada" in views.round_status_line(None, [], NOW)
+
+
+def test_once_the_round_has_started_the_lineup_is_for_the_next_one():
+    for days_ago, ahead in ((0, 0), (3, 1)):
+        api = DemoApi(now=time.time() - days_ago * DAY)  # en la demo, la jornada activa empieza al día siguiente
+        text = views.lineup_view(demo_client(api))
+        assert f"Alineación para Jornada {api.active['number'] + ahead}<" in text
+        assert "⏰ Primer partido" in text and "⚪" not in text.split("🪑")[0]
+
+
+def test_when_a_round_is_over_the_next_one_is_announced():
+    api = DemoApi(now=time.time() - 3 * DAY)
+    client = demo_client(api)
+    after = f"<b>Jornada {api.active['number'] + 1}</b> empieza"
+    assert after not in views.round_view(client) and after not in views.daily_report(client)
+    for game in api.active["games"]:
+        game["score"] = (1, 0)
+    client = demo_client(api)
+    assert after in views.round_view(client) and after in views.daily_report(client)
 
 
 STANDINGS = [

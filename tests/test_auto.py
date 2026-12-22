@@ -36,11 +36,10 @@ class _Client:
     """Cliente falso que registra las llamadas de escritura (para verificar que
     solo se ejecutan cuando toca)."""
 
-    def __init__(self, mine, balance=5_000_000, owned=None, round_id=100, raise_error=None):
+    def __init__(self, mine, balance=5_000_000, owned=None, raise_error=None):
         self._mine = mine
         self._balance = balance
         self._owned = owned or {}
-        self._round_id = round_id
         self._raise_error = raise_error
         self.raised: list[tuple[int, int]] = []
         self.lineups: list[tuple] = []
@@ -55,9 +54,6 @@ class _Client:
     def get_my_team(self):
         return TeamState(team_id=1, name="Hustle Hard", balance=self._balance,
                          player_ids=[p.id for p in self._mine], owned=self._owned)
-
-    def get_current_round_id(self):
-        return self._round_id
 
     def get_player(self, pid):
         return {p.id: p for p in self._mine}[pid]

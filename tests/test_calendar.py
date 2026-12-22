@@ -5,8 +5,8 @@ visitante y dificultad propia de cada partido, y (b) el mensaje separa rachas
 fáciles de rachas duras para ayudar a decidir a quién capitanear o vender."""
 from __future__ import annotations
 
-from core.client import _active_difficulty, _difficulty_by_team, _team_fixtures
 from core.models import Player, Position, TeamState, UpcomingFixture
+from core.parsers import _active_difficulty, _team_fixtures
 from core.services import fixture_calendar_message
 
 
@@ -47,7 +47,6 @@ def test_difficulty_falls_back_to_the_active_round():
     assert known == {501: {10: 21.0, 20: 54.0}}
     assert _team_fixtures(data["teams"], 5, known)[10][0].difficulty == 21.0
     assert _team_fixtures(data["teams"], 5, known)[10][0].opponent == "Rival"
-    assert _difficulty_by_team(data["teams"], known) == {10: 21.0}
 
 
 def test_team_fixtures_respects_weeks_limit():

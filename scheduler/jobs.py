@@ -21,6 +21,7 @@ from bot.telegram_bot import Html, send_message
 from core import services
 from core.client import BiwengerClient
 from core.models import STATUS_LABELS
+from core.parsers import first_kickoff
 from core.redact import describe_error
 from data.db import detect_status_changes, init_db, save_player_snapshots
 from live.tracker import live_updates
@@ -105,7 +106,7 @@ def job_daily_report() -> None:
 def job_save_predictions() -> None:
     """Guarda lo que se espera de cada jugador y la quiniela durante el día antes de la jornada. Corre
     cada hora: manda lo último que se sabía antes de empezar."""
-    first = _first_kickoff(client.get_active_round())
+    first = first_kickoff(client.get_active_round())
     if not first or not 0 < first - time.time() <= 24 * 3600:
         return
     n = services.save_predictions_for_round(client)
@@ -173,11 +174,6 @@ def job_sniper() -> None:
         send_message(message)
 
 
-def _first_kickoff(active: dict | None) -> int:
-    """Cuándo empieza el primer partido de una jornada (epoch); 0 si no se sabe."""
-    return min((int(g["date"]) for g in (active or {}).get("games") or [] if g.get("date")), default=0)
-
-
 def job_auto_lineup() -> None:
     """Si la auto-alineación está activada, pone el once óptimo unas horas antes
     del primer partido de la jornada. Corre cada 20 minutos pero solo actúa en la ventana."""
@@ -185,7 +181,7 @@ def job_auto_lineup() -> None:
 
     if get_setting("auto_lineup") != "on":
         return
-    first = _first_kickoff(client.get_lineup_round())
+    first = first_kickoff(client.get_lineup_round())
     if first and 0 < first - time.time() <= AUTO_LINEUP_WINDOW:
         message = services.auto_set_lineup(client)
         if message:

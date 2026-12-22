@@ -50,6 +50,14 @@ def test_bargains_prefer_value_and_exclude_falling():
     assert "CaroQueCae" not in names  # los que caen no se recomiendan comprar
 
 
+def test_a_cheap_substitute_is_not_a_bargain():
+    stable = [(260810, 1_000_000), (260811, 1_000_000), (260812, 1_000_000), (260813, 1_000_000)]
+    market = [_p(20, "Suplente", 150_000, stable, last_season=38),   # 1 punto por partido, 6,7 por millón
+              _p(21, "Titular", 1_000_000, stable, last_season=190)]  # 5 puntos por partido, 5 por millón
+    report = build_report(my_players=[], market_players=market, available_budget=10_000_000)
+    assert [a.player.name for a in report.bargains] == ["Titular"]
+
+
 if __name__ == "__main__":
     for fn in [test_trend_detects_rising, test_trend_detects_falling, test_trend_no_data,
                test_sell_alerts_flag_my_falling_players, test_bargains_prefer_value_and_exclude_falling]:

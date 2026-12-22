@@ -18,12 +18,13 @@ import logging
 import re
 import time
 
-from core.models import Fixture, LivePlayerEvent, RoundInfo, RoundRow, UpcomingFixture
+from core.models import LivePlayerEvent, RoundInfo, RoundRow, UpcomingFixture
 from core.parsers import (
     _active_difficulty,
     _report_round_id,
     _team_fixtures,
     _team_name_by_id,
+    first_kickoff,
     fixtures_from_rounds,
     parse_lineup,
     ref_id,
@@ -48,6 +49,8 @@ SCHEDULE_TTL = 30 * 60
 # Desde que empieza un partido, el rato en que puede haber novedades.
 LIVE_WINDOW = int(2.5 * 3600)
 GOAL_EVENTS = (1, 2)  # gol y gol de penalti
+# Con menos partidos que estos no es una jornada entera, sino la parte aplazada de otra.
+WHOLE_ROUND = 5
 
 
 def _round_number(name) -> int:
@@ -65,7 +68,7 @@ class CompetitionApi(BiwengerSession):
         self._competition_cache: tuple[float, dict] | None = None
         self._rules_cache: tuple[float, LeagueRules] | None = None              # (caduca, reglas)
         self._league_rounds_cache: dict[int | None, tuple[float, dict]] = {}
-        self._upcoming_cache: tuple[float, tuple, list[dict]] | None = None     # (caduca, clave, jornadas)
+        self._following_cache: tuple[float, tuple, int, list[dict]] | None = None  # (caduca, clave, n, jornadas)
         self._schedule_cache: tuple[float, list[int]] | None = None             # (caduca, inicios)
 
     # ------------------------------------------------------------------ #
@@ -123,10 +126,6 @@ class CompetitionApi(BiwengerSession):
     def get_active_round_id(self) -> int | None:
         active = self.get_active_round()
         return ref_id(active) if active else self._league_round_id()
-
-    def get_current_round_id(self) -> int | None:
-        """Compatibilidad: la jornada activa (la que se juega o viene)."""
-        return self.get_active_round_id()
 
     def _league_round_id(self) -> int | None:
         data = self._request("GET", f"{API_BASE}/rounds/league")["data"]
@@ -191,23 +190,30 @@ class CompetitionApi(BiwengerSession):
     # Calendario y dificultad
     # ------------------------------------------------------------------ #
     def _upcoming_rounds(self, weeks: int) -> list[dict]:
-        """Las próximas jornadas con sus partidos y su dificultad. Cada una sale de la anterior, así
-        que cuesta una petición por jornada: el resultado se guarda 6 horas."""
+        """La jornada activa y las que le siguen, con sus partidos y su dificultad, hasta juntar
+        `weeks` enteras sin empezar."""
         active = self.get_active_round()
-        key = (ref_id(active), (active or {}).get("status"), weeks)
-        now, ttl = time.monotonic(), UPCOMING_TTL
-        if self._upcoming_cache and now < self._upcoming_cache[0] and self._upcoming_cache[1] == key:
-            return self._upcoming_cache[2]
+        started = first_kickoff(active) <= time.time()  # a unos equipos ya no les cuenta: hace falta otra
+        whole = len((active or {}).get("games") or []) >= WHOLE_ROUND
+        missing = weeks if started or not whole else weeks - 1
+        return ([active] if active else []) + (self._following_rounds(active, started, missing) if missing else [])
 
-        chain: list[dict] = [active] if active else []
+    def _following_rounds(self, active: dict | None, started: bool, count: int) -> list[dict]:
+        """Las jornadas que siguen a la activa. Cada una sale de la anterior, así que cuesta una
+        petición por jornada: el resultado se guarda 6 horas."""
+        key = (ref_id(active), started)
+        now, ttl, cache = time.monotonic(), UPCOMING_TTL, self._following_cache
+        if cache and now < cache[0] and cache[1] == key and cache[2] >= count:
+            return cache[3]
+
+        chain: list[dict] = []
         last = ref_id(active)
         if last is None:
             finished = [r for r in self._season_rounds() if r.get("status") == "finished"]
             last = ref_id(finished[-1]) if finished else None
-        # Si la activa ya ha empezado, a unos equipos les cuenta y a otros no: se pide una más.
-        full = sum(1 for r in chain if r.get("status") == "pending")
-        for _ in range(weeks + 2):  # tope de peticiones, por si Biwenger encadena partes sueltas
-            if full >= weeks or not last:
+        whole = 0
+        for _ in range(count + 2):  # tope de peticiones, por si Biwenger encadena partes sueltas
+            if whole >= count or not last:
                 break
             try:
                 following = self._round_data(last).get("next") or {}
@@ -221,9 +227,29 @@ class CompetitionApi(BiwengerSession):
                 break
             chain.append(following)
             last = ref_id(following)
-            full += len(games) >= 5  # la parte aplazada de una jornada no llena una semana
-        self._upcoming_cache = (now + ttl, key, chain)
+            whole += len(games) >= WHOLE_ROUND
+        self._following_cache = (now + ttl, key, count, chain)
         return chain
+
+    def get_coming_round(self, for_lineup: bool = False) -> dict | None:
+        """La próxima jornada sin empezar: la activa hasta que rueda el balón y, desde entonces, la
+        siguiente (Biwenger no cambia de jornada activa hasta el día después del último partido).
+
+        Con `for_lineup`, la jornada para la que vale el once que pongas ahora: la parte aplazada de
+        otra no lo es, porque puntúa con el once de entonces."""
+        for rnd in self._upcoming_rounds(1):
+            if first_kickoff(rnd) <= time.time():
+                continue
+            info = self.get_round_info(ref_id(rnd)) if for_lineup else None
+            if info is None or info.id == ref_id(rnd):
+                return rnd
+        return None
+
+    def get_next_fixtures(self) -> dict[int, UpcomingFixture]:
+        """El partido de cada equipo en la jornada para la que vale el once que pongas ahora."""
+        rnd = self.get_coming_round(for_lineup=True)
+        names = _team_name_by_id(self._competition_data().get("teams") or {})
+        return {team: run[0] for team, run in fixtures_from_rounds([rnd] if rnd else [], names, 1).items()}
 
     def get_team_fixtures(self, weeks: int = 5) -> dict[int, list[UpcomingFixture]]:
         """Los próximos `weeks` partidos de cada equipo, con la dificultad que Biwenger le da a ESE
@@ -237,36 +263,6 @@ class CompetitionApi(BiwengerSession):
             return listed
         chained = fixtures_from_rounds(self._upcoming_rounds(weeks), _team_name_by_id(teams), weeks)
         return {team: chained.get(team) or listed[team] for team in {*chained, *listed}}
-
-    def get_round_fixtures(self) -> list[Fixture]:
-        """Partidos de la jornada activa con la dificultad de cada equipo (y su desglose). Base del
-        pronóstico de la quiniela."""
-        active = self.get_active_round()
-        if active is None:
-            round_id = self._league_round_id()
-            if not round_id:
-                return []
-            active = self._round_data(round_id)
-
-        def _rating(side: dict) -> float | None:
-            return ((side or {}).get("difficulty") or {}).get("rating")
-
-        def _components(side: dict) -> dict[str, float]:
-            detail = (side or {}).get("difficulty") or {}
-            return {key: float(detail[key][0]) for key in ("standings", "homeAway", "form", "goalDiff")
-                    if isinstance(detail.get(key), list) and detail[key]}  # formato [valor, peso]
-
-        fixtures: list[Fixture] = []
-        for g in active.get("games") or []:
-            home, away = g.get("home") or {}, g.get("away") or {}
-            fixtures.append(Fixture(
-                home=home.get("name", "?"), away=away.get("name", "?"),
-                home_difficulty=_rating(home), away_difficulty=_rating(away),
-                status=g.get("status", ""),
-                home_components=_components(home), away_components=_components(away),
-                date=int(g.get("date", 0) or 0),
-            ))
-        return fixtures
 
     # ------------------------------------------------------------------ #
     # En directo

@@ -1,7 +1,7 @@
 """Mapeo del JSON de Biwenger a los modelos. Funciones puras: ni red ni estado."""
 from __future__ import annotations
 
-from core.models import Lineup, Player, Position, UpcomingFixture
+from core.models import Fixture, Lineup, Player, Position, UpcomingFixture
 
 # Motivos de no jugar que no dicen nada de si es titular: no cuentan para la titularidad.
 _JUSTIFIED_ABSENCES = frozenset({"injured", "sanctioned", "suspended", "discarded"})
@@ -65,27 +65,6 @@ def _game_rating(game: dict, team_id: int, known: dict[int, dict[int, float]] | 
     return (known or {}).get(ref_id(game) or 0, {}).get(team_id)
 
 
-def _difficulty_by_team(teams: dict, known: dict[int, dict[int, float]] | None = None) -> dict[int, float]:
-    """Mapa teamID -> dificultad (0-100) de su próximo partido, según Biwenger.
-
-    Cada equipo trae `nextGames`; el primero es el próximo. Se toma la dificultad del
-    lado que corresponde a este equipo (o la de la jornada activa, ver `_active_difficulty`).
-    """
-    result: dict[int, float] = {}
-    for tid, tdata in (teams or {}).items():
-        try:
-            team_id = int(tid)
-            games = tdata.get("nextGames") or []
-            if not games:
-                continue
-            rating = _game_rating(games[0], team_id, known)
-            if rating is not None:
-                result[team_id] = rating
-        except (ValueError, KeyError, TypeError):
-            continue
-    return result
-
-
 def _team_name_by_id(teams: dict) -> dict[int, str]:
     """Mapa teamID -> nombre, para nombrar al rival en el calendario."""
     names: dict[int, str] = {}
@@ -101,10 +80,8 @@ def _team_fixtures(teams: dict, weeks: int,
                    known: dict[int, dict[int, float]] | None = None) -> dict[int, list[UpcomingFixture]]:
     """Convierte `nextGames` de cada equipo en una lista de próximos partidos.
 
-    Para cada partido, determina de qué lado juega este equipo (home/away),
-    saca al rival y la dificultad propia de ese partido. Igual que
-    `_difficulty_by_team` pero recorriendo TODOS los próximos partidos, no solo
-    el primero.
+    Para cada partido, determina de qué lado juega este equipo (home/away) y saca al rival y la
+    dificultad propia de ese partido.
     """
     names = _team_name_by_id(teams)
     result: dict[int, list[UpcomingFixture]] = {}
@@ -133,6 +110,33 @@ def _team_fixtures(teams: dict, weeks: int,
         if runs:
             result[team_id] = runs
     return result
+
+
+def first_kickoff(rnd: dict | None) -> int:
+    """Cuándo empieza el primer partido de una jornada (epoch); 0 si no se sabe."""
+    return min((int(g["date"]) for g in (rnd or {}).get("games") or [] if g.get("date")), default=0)
+
+
+def round_fixtures(rnd: dict | None) -> list[Fixture]:
+    """Los partidos de una jornada con la dificultad de cada equipo (y su desglose), que es de donde
+    sale el pronóstico de la quiniela."""
+    def rating(side: dict) -> float | None:
+        return (side.get("difficulty") or {}).get("rating")
+
+    def components(side: dict) -> dict[str, float]:
+        detail = side.get("difficulty") or {}
+        return {key: float(detail[key][0]) for key in ("standings", "homeAway", "form", "goalDiff")
+                if isinstance(detail.get(key), list) and detail[key]}  # formato [valor, peso]
+
+    fixtures: list[Fixture] = []
+    for g in (rnd or {}).get("games") or []:
+        home, away = g.get("home") or {}, g.get("away") or {}
+        fixtures.append(Fixture(
+            home=home.get("name", "?"), away=away.get("name", "?"),
+            home_difficulty=rating(home), away_difficulty=rating(away), status=g.get("status", ""),
+            home_components=components(home), away_components=components(away), date=int(g.get("date", 0) or 0),
+        ))
+    return fixtures
 
 
 def fixtures_from_rounds(rounds: list[dict], names: dict[int, str],

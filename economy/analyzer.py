@@ -13,6 +13,10 @@ from core.models import Player
 from economy.trends import Trend, analyze_trend
 from lineup.predictor import predict
 
+# Por debajo de estos puntos es un suplente y no compensa por barato que sea. Con la temporada
+# 2026-27, ponerlo sube de 2,3 a 3,2 los puntos por partido de los chollos que se enseñan.
+BARGAIN_MIN_POINTS = 2.0
+
 
 @dataclass
 class Assessment:
@@ -160,7 +164,7 @@ def build_report(
     market = [_assess(p) for p in market_players]
     affordable = [
         a for a in market
-        if a.expected_points > 0
+        if a.expected_points >= BARGAIN_MIN_POINTS
         and a.trend.state != "bajando"
         and (available_budget is None or a.player.price <= available_budget)
     ]

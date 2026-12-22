@@ -15,7 +15,7 @@ from core.services.fixtures import _run_factor, _safe_team_fixtures
 from core.services.lineup import safe_rules
 from core.services.rivals import MIN_POINTS_TO_PROTECT
 from core.services.squad import _attach_price_history, _enrich, _fmt, free_market_players
-from economy.analyzer import ClauseRisk, ClauseTarget, build_report
+from economy.analyzer import BARGAIN_MIN_POINTS, ClauseRisk, ClauseTarget, build_report
 from economy.trends import analyze_trend
 from lineup.predictor import predict
 
@@ -67,7 +67,7 @@ def clause_opportunities(
             if player is None:
                 continue
             ep = predict(player)
-            if ep <= 0:
+            if ep < BARGAIN_MIN_POINTS:
                 continue
             targets.append(
                 ClauseTarget(
@@ -129,9 +129,11 @@ def economy_message(client: BiwengerClient, catalog: dict[int, Player] | None = 
     return economy_report(client, catalog).as_text()
 
 
-# Umbrales para avisar proactivamente de un chollo EXCEPCIONAL (no de cualquiera).
+# Umbrales para avisar proactivamente de un chollo EXCEPCIONAL (no de cualquiera). Con la temporada
+# 2026-27 dan más o menos los avisos de la 1.0, pero de jugadores que luego hicieron 3,0 puntos por
+# partido en vez de 1,8.
 ALERT_MIN_EXPECTED = 3.0   # que rinda de verdad, no un suplente barato
-ALERT_MIN_VALUE = 5.0      # buena relación puntos/precio
+ALERT_MIN_VALUE = 3.0      # puntos por millón
 
 
 def bargain_alerts(client: BiwengerClient, catalog: dict[int, Player] | None = None):
