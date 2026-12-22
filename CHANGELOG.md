@@ -68,7 +68,9 @@ one, and the repair of what was failing in a real league: the gameweek summary a
   with PuLP, which is deprecated and goes away in PuLP 4.0. It solves inside the process, with no
   external binary or temporary files.
 - `core/client.py` and `core/services.py` are split by responsibility.
-- One price snapshot per player and day instead of one every half hour, and fewer requests to Biwenger.
+- Far fewer requests to Biwenger: each player's price history is asked for once a day, and if it answers
+  "too many requests" the agent stops asking instead of insisting. It also saves one price snapshot per
+  player and day instead of one every half hour.
 - `pandas` and `pydantic` are gone: nothing used them. The image goes from 488 to 377 MB.
 - The container stops at once (`init: true` in `docker-compose.yml`).
 

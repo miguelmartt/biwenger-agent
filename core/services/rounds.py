@@ -9,6 +9,7 @@ from core.client import BiwengerClient
 from core.models import Player, RoundRow
 from core.parsers import first_kickoff, fixtures_from_rounds, ref_id, round_fixtures
 from core.services.squad import _enrich, free_market_players
+from core.session import rate_limited
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +102,8 @@ def record_round_points(client: BiwengerClient, limit: int = ACTUALS_PER_RUN,
             _name, by_round = client.get_player_rounds(player_id)
         except Exception as exc:  # noqa: BLE001 - uno que falle no para a los demás
             logger.warning("Sin los puntos de %s: %s", player_id, type(exc).__name__)
+            if rate_limited(exc):
+                break  # lo que falte, en la próxima pasada
             continue
         for round_id in rounds:
             # Si no aparece es que su equipo no jugó: no hay nada que comparar. Si no jugó él, un 0.
@@ -220,7 +223,10 @@ def _players_summary(client: BiwengerClient, round_id: int, me: RoundRow, detail
         goals = (details.get(lineup.striker_id) or {}).get("goals", 0)
         lines.append(f"🎯 Ariete: {name[lineup.striker_id]} — "
                      + ("marcó y sumó 3 más" if goals else "no marcó"))
-    if all(pid in expected for pid in lineup.player_ids):
+    unread = len(lineup.player_ids) - len(points)
+    if unread:
+        lines.append(f"⚠️ Biwenger no me ha dado los puntos de {unread} de tus titulares")
+    elif all(pid in expected for pid in lineup.player_ids):
         lines.append(f"🔮 Sin contar esos extras, esperaba {sum(expected[p] for p in lineup.player_ids):.0f} "
                      f"puntos de tus titulares e hicieron {natural}")
     return lines

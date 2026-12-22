@@ -73,6 +73,8 @@ def explain_error(exc: BaseException) -> str:
     rechaza algo dice por qué en su respuesta, y eso es lo que se enseña."""
     response = getattr(exc, "response", None)
     if response is not None:
+        if response.status_code == 429:
+            return "Biwenger dice que son demasiadas peticiones seguidas; prueba en unos minutos"
         try:
             body = response.json()
         except ValueError:

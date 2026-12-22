@@ -12,7 +12,7 @@ La única que se ha visto funcionar en una liga real, con la versión 1.0, es la
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from config.settings import settings
 from core.competition import COMPETITION, CompetitionApi, _standings
@@ -48,6 +48,12 @@ class CreditsRequired(RuntimeError):
 
 
 class BiwengerClient(CompetitionApi):
+    def __init__(self, app_version: str | None = None, league_id: str | None = None,
+                 team_id: str | None = None) -> None:
+        super().__init__(app_version, league_id, team_id)
+        # {jugador: ((día, precio de hoy), histórico)}
+        self._price_history_cache: dict[int, tuple[tuple[date, int], list[tuple[int, int]]]] = {}
+
     # ------------------------------------------------------------------ #
     # Tu equipo
     # ------------------------------------------------------------------ #
@@ -106,6 +112,16 @@ class BiwengerClient(CompetitionApi):
             params={"lang": "es", "fields": "*,prices,reports(match(round),points)"},
         )["data"]
         return _player_from_json(data, self._rules_or_default().score_id)
+
+    def get_price_history(self, player: Player) -> list[tuple[int, int]]:
+        """Los precios de un jugador, día a día. Cambian una vez al día: se guardan mientras el de hoy
+        siga igual, para no pedir la ficha de cada uno cada vez que se mira el mercado."""
+        today = (date.today(), player.price)
+        cached = self._price_history_cache.get(player.id)
+        if cached is None or cached[0] != today:
+            cached = (today, self.get_player(player.id).price_history)
+            self._price_history_cache[player.id] = cached
+        return cached[1]
 
     def get_all_players(self) -> dict[int, Player]:
         """Catálogo de LaLiga: precio, puntos, estado, titularidad y dificultad del próximo partido.

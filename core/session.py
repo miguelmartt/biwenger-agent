@@ -70,6 +70,11 @@ def _retryable(method: str, exc: BaseException) -> bool:
     return True
 
 
+def rate_limited(exc: BaseException) -> bool:
+    """¿Dice Biwenger que son demasiadas peticiones? Quien esté pidiendo cosas en bucle debe parar."""
+    return getattr(getattr(exc, "response", None), "status_code", None) == 429
+
+
 class _LoginServerError(RuntimeError):
     """Biwenger respondió 5xx al login: es un fallo suyo, se puede reintentar."""
 
