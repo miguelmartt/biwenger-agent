@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import replace
 
 from core.client import BiwengerClient
 from core.models import Player, RoundRow
+from core.parsers import first_kickoff, fixtures_from_rounds, ref_id, round_fixtures
 from core.services.squad import _enrich, free_market_players
 
 logger = logging.getLogger(__name__)
@@ -19,32 +21,33 @@ LAST_SUMMARY_KEY = "last_summary_round"
 
 
 def quiniela_message(client: BiwengerClient) -> str:
-    """Pronóstico 1X2 de los partidos de la jornada."""
+    """Pronóstico 1X2 de la jornada que viene. Con una en juego es el de la siguiente: al empezar,
+    Biwenger quita la dificultad de los partidos y saldría una X en todos."""
     from quiniela.predictor import quiniela  # import local para evitar ciclos
 
-    fixtures = client.get_round_fixtures()
-    if not fixtures:
-        return "No hay partidos de jornada disponibles ahora mismo."
-    save_quiniela_for_round(client, fixtures)
+    rnd = client.get_coming_round()
+    fixtures = [f for f in round_fixtures(rnd) if f.home_difficulty is not None and f.away_difficulty is not None]
+    if not rnd or not fixtures:
+        return "🎯 Biwenger aún no ha dado la dificultad de los próximos partidos: sin ella no hay pronóstico."
+    save_quiniela_for_round(client, rnd)
 
-    lines = ["🎯 Pronóstico de la jornada (1 = local, X = empate, 2 = visitante):", ""]
+    lines = [f"🎯 Pronóstico de la {rnd.get('name') or 'jornada'} (1 = local, X = empate, 2 = visitante):", ""]
     for p in quiniela(fixtures):
         lines.append(f"  {p.pick}  {p.fixture.home} vs {p.fixture.away}  {p.confidence_emoji}")
     lines.append("\n🟢 alta confianza · 🟡 media · 🔴 ajustado (arriesgado)")
     return "\n".join(lines)
 
 
-def save_quiniela_for_round(client: BiwengerClient, fixtures: list | None = None) -> int:
+def save_quiniela_for_round(client: BiwengerClient, rnd: dict | None = None) -> int:
     """Guarda el pronóstico de los partidos que aún no han empezado, para contar luego los aciertos.
     Lo ya empezado no se toca: con el partido en marcha no vale pronosticar."""
     from data.db import save_quiniela
     from quiniela.predictor import quiniela
 
-    round_id = client.get_current_round_id()
-    fixtures = fixtures if fixtures is not None else client.get_round_fixtures()
-    now = time.time()
-    # Sin dificultad (Biwenger la quita al empezar la jornada) saldría una X en todos.
-    upcoming = [f for f in fixtures if f.date > now and f.home_difficulty is not None]
+    rnd = rnd or client.get_coming_round()
+    round_id, now = ref_id(rnd), time.time()
+    upcoming = [f for f in round_fixtures(rnd)
+                if f.date > now and f.home_difficulty is not None and f.away_difficulty is not None]
     if not round_id or not upcoming:
         return 0
     save_quiniela(round_id, [(p.fixture.home, p.fixture.away, p.pick) for p in quiniela(upcoming)])
@@ -58,12 +61,14 @@ def save_predictions_for_round(client: BiwengerClient, catalog: dict[int, Player
     from lineup.predictor import base_per_game, play_chance, predict
 
     active = client.get_active_round() or {}
-    starts = [int(g["date"]) for g in active.get("games") or [] if g.get("date")]
-    if not active.get("id") or not starts or min(starts) <= time.time():
+    if not active.get("id") or first_kickoff(active) <= time.time():
         return 0
     catalog = catalog if catalog is not None else client.get_all_players()
     team = client.get_my_team()
-    players = _enrich(client, team.player_ids, catalog, owned=True) + free_market_players(client, catalog)
+    games = fixtures_from_rounds([active], {}, 1)
+    players = [replace(p, fixture_difficulty=games[p.team_id][0].difficulty)
+               for p in _enrich(client, team.player_ids, catalog, owned=True) + free_market_players(client, catalog)
+               if p.team_id in games]
     rows = {p.id: {
         "player_id": p.id,
         "base": base_per_game(p),

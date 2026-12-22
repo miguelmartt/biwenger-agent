@@ -17,14 +17,7 @@ from datetime import UTC, datetime
 from config.settings import settings
 from core.competition import COMPETITION, CompetitionApi, _standings
 from core.models import Lineup, MarketListing, Player, TeamState
-from core.parsers import (
-    _active_difficulty,
-    _difficulty_by_team,
-    _player_from_json,
-    _team_fixtures,
-    parse_lineup,
-    ref_id,
-)
+from core.parsers import _player_from_json, parse_lineup, ref_id
 from core.session import (
     API_BASE,
     BiwengerAuthError,
@@ -35,7 +28,6 @@ from core.session import (
 
 logger = logging.getLogger(__name__)
 
-# `_active_difficulty`, `_difficulty_by_team` y `_team_fixtures` también se importan desde aquí.
 __all__ = [
     "API_BASE",
     "COMPETITION",
@@ -44,9 +36,6 @@ __all__ = [
     "BiwengerTokenExpired",
     "BiwengerVersionError",
     "CreditsRequired",
-    "_active_difficulty",
-    "_difficulty_by_team",
-    "_team_fixtures",
     "detect_app_version",
 ]
 
@@ -127,14 +116,15 @@ class BiwengerClient(CompetitionApi):
         from lineup.predictor import attach_priors  # import local para evitar ciclos
 
         data = self._competition_data()
-        difficulty_by_team = _difficulty_by_team(data.get("teams") or {}, _active_difficulty(data))
+        fixtures = self.get_next_fixtures()
         result: dict[int, Player] = {}
         for pid, pdata in (data.get("players") or {}).items():
             try:
                 player = _player_from_json(pdata)
             except (AttributeError, KeyError, TypeError, ValueError):
                 continue
-            player.fixture_difficulty = difficulty_by_team.get(player.team_id or 0)
+            fixture = fixtures.get(player.team_id or 0)
+            player.fixture_difficulty = fixture.difficulty if fixture else None
             result[int(pid)] = player
         attach_priors(list(result.values()))
         return result

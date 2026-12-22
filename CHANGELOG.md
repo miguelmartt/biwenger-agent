@@ -44,6 +44,8 @@ one, and the repair of what was failing in a real league: the gameweek summary a
   gameweek it belongs to.
 - With too few players available there was no line-up at all; now it picks the best one possible and
   says how many are missing.
+- Once a gameweek has started, the line-up and the quiniela are for the next one. They kept the name of
+  the one being played, and the quiniela was a draw in every match.
 - Clauses that can't be paid yet are not suggested, and a market listing that has just closed gets no
   bid. An auto-bid whose answer was lost counts as spent, because it may have arrived.
 - Telegram: messages that never left are sent again, the digest is only cleared once it has arrived,
@@ -59,6 +61,9 @@ one, and the repair of what was failing in a real league: the gameweek summary a
   points per gameweek instead of 42.5. The [README](README.md#how-well-does-it-predict) tells how it is
   measured and its limits.
 - The predictor only calibrates itself if that wins on gameweeks it had not seen.
+- Bargains and clauses to pay leave out players who barely play, and the bargain alert has a new
+  threshold: about as many alerts as before, for players who then scored 3.0 points per match
+  instead of 1.8 in the same data.
 - The line-up solver is **HiGHS** (`highspy`, through `PuLP[highs]`) instead of the CBC binary bundled
   with PuLP, which is deprecated and goes away in PuLP 4.0. It solves inside the process, with no
   external binary or temporary files.

@@ -40,7 +40,6 @@ def _client_with(data, rules: LeagueRules | None = None) -> BiwengerClient:
 def test_active_round_comes_from_active_events():
     client = _client_with(COMPETITION)
     assert client.get_active_round_id() == 4909
-    assert client.get_current_round_id() == 4909
 
 
 def _rounds(*rows) -> dict:
@@ -76,6 +75,59 @@ def test_lineup_round_is_not_the_postponed_part_of_another():
     assert _client_with(data).get_lineup_round() is None
     assert _client_with(data, LeagueRules(known=True, divided_rounds=True)).get_lineup_round()["id"] == 5202
     assert _client_with(COMPETITION).get_lineup_round()["id"] == 4909
+
+
+def _round(rid: int, name: str, start: float, games: int = 10) -> dict:
+    """Una jornada como llega en `next`: cada equipo con la dificultad de su partido."""
+    return {"id": rid, "name": name, "games": [
+        {"id": rid * 100 + i, "date": int(start), "status": "pending",
+         "home": {"id": 2 * i + 1, "name": f"Local {i}", "difficulty": {"rating": rid % 100}},
+         "away": {"id": 2 * i + 2, "name": f"Visitante {i}", "difficulty": {"rating": 60}}} for i in range(games)]}
+
+
+def _season(active: dict, *following: dict) -> tuple[BiwengerClient, list[str]]:
+    """Un cliente con esa jornada activa y las siguientes encadenadas por `next`, y lo que va pidiendo."""
+    names = [{"id": r["id"], "name": r["name"], "status": "pending"} for r in (active, *following)]
+    client = _client_with({
+        "activeEvents": [{"type": "round", **active}],
+        "season": {"rounds": [{"id": 4908, "name": "Jornada 8", "status": "finished"}, *names]},
+        "players": {"7": {"id": 7, "name": "Uno", "position": 4, "teamID": 1, "price": 1_000_000}}, "teams": {},
+    })
+    asked: list[str] = []
+
+    def request(method, url, **kwargs):
+        asked.append(url)
+        ids = [active["id"], *(r["id"] for r in following)]
+        after = ids.index(int(url.rsplit("/", 1)[1]))
+        return {"data": {"next": following[after]} if after < len(following) else {}}
+
+    client._request = request
+    return client, asked
+
+
+def test_the_coming_round_is_the_active_one_until_it_starts():
+    client, asked = _season(_round(4915, "Jornada 17", time.time() + 3600))
+    assert client.get_coming_round()["id"] == client.get_coming_round(for_lineup=True)["id"] == 4915
+    assert client.get_all_players()[7].fixture_difficulty == 15
+    assert asked == []
+
+
+def test_once_a_round_has_started_the_coming_one_is_the_next():
+    now = time.time()
+    # Entre medias se juega lo que quedó aplazado de la 8, que puntúa con el once de entonces.
+    client, asked = _season(_round(4915, "Jornada 17", now - 3600), _round(5202, "Jornada 8 (aplazada)", now + 3600, 2),
+                            _round(4916, "Jornada 18", now + 9000))
+    assert client.get_coming_round()["id"] == 5202
+    assert client.get_coming_round(for_lineup=True)["id"] == 4916
+    assert client.get_next_fixtures()[1].opponent == "Visitante 0"
+    assert client.get_all_players()[7].fixture_difficulty == 16  # la de la 18, no la de la aplazada
+    assert len(asked) == 2                                       # y se pide una sola vez
+
+
+def test_there_may_be_no_coming_round():
+    client, _ = _season(_round(4936, "Jornada 38", time.time() - 3600))
+    assert client.get_coming_round() is None and client.get_next_fixtures() == {}
+    assert client.get_all_players()[7].fixture_difficulty is None
 
 
 def test_round_number_reads_the_name_not_the_id():

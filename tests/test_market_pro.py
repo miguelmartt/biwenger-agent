@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from core.models import MarketListing, Player, Position, TeamState
-from core.services import clause_opportunities, clause_risks, optimize_squad
+from core.services import bargain_alerts, clause_opportunities, clause_risks, optimize_squad
 from data.db import filter_new_bargains, init_db
 from demo.api import MY_TEAM, DemoApi, demo_client
 
@@ -52,6 +52,16 @@ class _Client:
         return {p.id: p for p in self._mine + self._market}[pid]
 
 
+def test_only_exceptional_bargains_are_announced():
+    market = [_p(1, "Ganga", Position.FORWARD, 1_000_000, last_season=152),     # 4 puntos por partido
+              _p(2, "Suplente", Position.FORWARD, 150_000, last_season=76),     # 2: barato, pero no rinde
+              _p(3, "Caro", Position.FORWARD, 9_000_000, last_season=228)]      # 6 por 9 millones
+    text, buttons = bargain_alerts(_Client([], market, balance=20_000_000))
+    assert "Ganga" in text and "Suplente" not in text and "Caro" not in text
+    assert buttons == [("✅ Fichar Ganga (1000k)", "bid:1:1000000")]
+    assert bargain_alerts(_Client([], market, balance=20_000_000)) == (None, None)  # una sola vez
+
+
 def test_optimize_suggests_upgrade_swap():
     # Tengo un MF flojo; en el mercado hay un MF mejor y asequible -> debe sugerir el swap.
     mine = [_p(1, "MiFlojo", Position.MIDFIELDER, 2_000_000, last_season=76)]     # ~2 pts/j
@@ -79,6 +89,7 @@ def test_only_clauses_that_can_be_paid_now_are_suggested():
     assert targets and not locked & {t.player.id for t in targets}  # …y no se propone
     assert not any(t.clause > 1_000_000 for t in
                    clause_opportunities(client, catalog, budget=2_000_000, max_items=1000))
+    assert all(t.expected_points >= 2 for t in targets)       # ni a suplentes, por baratos que sean
 
 
 def test_no_clauses_where_the_league_does_not_allow_paying_them():
