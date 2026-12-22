@@ -10,6 +10,19 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import IntEnum
 
+# Estados de un jugador (el enum de la app de Biwenger). Con «warned» (apercibido de sanción) o
+# «unknown» puede jugar; «doubt» (duda) también, pero no es seguro. Cualquier otro (injured,
+# sanctioned, suspended, discarded o uno que Biwenger añada mañana) es que no está disponible.
+FIT_STATUSES = frozenset({"ok", "warned", "unknown", ""})
+DOUBT = "doubt"
+STATUS_LABELS = {
+    "injured": ("🤕", "lesionado"),
+    "sanctioned": ("🟥", "sancionado"),
+    "suspended": ("🟥", "sancionado"),
+    "discarded": ("🚫", "descartado"),
+    DOUBT: ("⚠️", "en duda"),
+}
+
 
 class Position(IntEnum):
     """Codificación numérica de posición que usa Biwenger en la API real."""
@@ -31,8 +44,9 @@ class Player:
     position: Position
     price: int
     price_increment: int = 0          # variación de precio del último día (€)
-    status: str = "ok"                # "ok", "injured", "sanctioned", "doubt", ...
-    fitness: list[int] = field(default_factory=list)  # puntos de las últimas jornadas (temporada actual)
+    status: str = "ok"                # "ok", "injured", "sanctioned", "doubt", ... (ver FIT_STATUSES)
+    # Puntos de sus últimos partidos jugados esta temporada, en orden cronológico (el último, al final).
+    fitness: list[int] = field(default_factory=list)
     slug: str | None = None
     team_id: int | None = None
     is_owned_by_me: bool = False
@@ -44,10 +58,16 @@ class Player:
     # Histórico de precios [(YYMMDD, precio), ...] ordenable cronológicamente,
     # para analizar tendencia/momentum en el motor de economía.
     price_history: list[tuple[int, int]] = field(default_factory=list)
-    # Proxy de titularidad (0-1): fracción de partidos jugados respecto a un
-    # titular fijo. 1.0 = juega siempre; bajo = suplente/rotación. Neutral (1.0)
-    # al inicio de temporada, gana señal conforme avanza la liga.
+    # Titularidad (0-1): de los últimos partidos de su equipo, cuántos ha jugado, sin contar los
+    # que se perdió por lesión o sanción. Neutral (1.0) si aún no hay datos.
     starter_rate: float = 1.0
+    # Total de la temporada en curso: puntos y partidos jugados.
+    season_points: int = 0
+    games_played: int = 0
+    # Lo que suele puntuar un jugador de su posición y su precio (ver lineup/predictor.py).
+    prior_points: float | None = None
+    # Otras posiciones en las que Biwenger deja alinearlo (si la liga lo permite).
+    alt_positions: tuple[int, ...] = ()
 
     @property
     def price_trend_pct(self) -> float:
@@ -56,8 +76,13 @@ class Player:
         return round(self.price_increment / self.price * 100, 2)
 
     @property
+    def is_doubtful(self) -> bool:
+        return self.status == DOUBT
+
+    @property
     def is_injured_or_suspended(self) -> bool:
-        return self.status not in ("ok", None, "")
+        """No está disponible (la duda no cuenta: puede jugar)."""
+        return (self.status or "") not in FIT_STATUSES and not self.is_doubtful
 
 
 @dataclass
@@ -82,8 +107,42 @@ class MarketListing:
 @dataclass
 class Lineup:
     formation: str
-    player_ids: list[int]
+    player_ids: list[int]              # sin los huecos
     captain_id: int | None = None
+    striker_id: int | None = None      # ariete
+    coach_id: int | None = None
+    reserve_ids: list[int | None] = field(default_factory=list)  # reservas, con sus huecos
+    # Los once puestos en orden (portero, defensas, medios, delanteros), con sus huecos.
+    slots: list[int | None] = field(default_factory=list)
+
+    def line_of(self, player_id: int) -> int | None:
+        """La posición (1-4) en la que juega, que puede no ser la suya. None si no se sabe."""
+        sizes = [int(n) for n in self.formation.split("-") if n.isdigit()]
+        if player_id not in self.slots or len(sizes) != 3:
+            return None
+        index = self.slots.index(player_id)
+        return 1 + sum(index > sum(sizes[:n]) for n in range(3))
+
+
+@dataclass(frozen=True)
+class RoundInfo:
+    """Una jornada como la cuenta tu liga, con todas sus partes (las aplazadas también)."""
+    id: int
+    name: str
+    number: int                        # «Jornada 8» -> 8; 0 si no lleva número
+    part_ids: tuple[int, ...]
+    finished: bool
+
+
+@dataclass
+class RoundRow:
+    """Lo que hizo un mánager de tu liga en una jornada: puntos oficiales y once."""
+    manager_id: int
+    name: str
+    points: int
+    me: bool = False
+    lineup: Lineup | None = None
+    counted: bool = True               # False si Biwenger no dio por buena la alineación
 
 
 @dataclass

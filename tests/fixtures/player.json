@@ -1,0 +1,139 @@
+{
+ "status": 200,
+ "data": {
+  "id": 101,
+  "name": "Jugador 101",
+  "slug": "jugador-101",
+  "position": 2,
+  "price": 1850000,
+  "fantasyPrice": 36000000,
+  "country": "ES",
+  "number": 1,
+  "birthday": 20000101,
+  "status": "ok",
+  "priceIncrement": -40000,
+  "prices": [
+   [
+    261217,
+    1910000
+   ],
+   [
+    261218,
+    1920000
+   ],
+   [
+    261219,
+    1930000
+   ],
+   [
+    261220,
+    1920000
+   ],
+   [
+    261221,
+    1890000
+   ],
+   [
+    261222,
+    1850000
+   ]
+  ],
+  "playedHome": 9,
+  "playedAway": 6,
+  "reports": [
+   {
+    "match": {
+     "date": 1789578000,
+     "home": {
+      "id": 2,
+      "name": "Club 2",
+      "slug": "club-2",
+      "score": 4
+     },
+     "away": {
+      "id": 1,
+      "name": "Club 1",
+      "slug": "club-1",
+      "score": 0
+     },
+     "round": {
+      "id": 520,
+      "name": "Jornada 8 (aplazada)",
+      "short": "J8",
+      "part": 2
+     }
+    },
+    "status": {
+     "status": "doubt"
+    },
+    "home": false
+   },
+   {
+    "home": false,
+    "match": {
+     "date": 1797192000,
+     "home": {
+      "id": 12,
+      "name": "Club 12",
+      "slug": "club-12",
+      "score": 5
+     },
+     "away": {
+      "id": 10,
+      "name": "Club 10",
+      "slug": "club-10",
+      "score": 0
+     },
+     "round": {
+      "id": 516,
+      "name": "Jornada 16",
+      "short": "J16"
+     }
+    },
+    "events": [],
+    "points": {
+     "1": 2,
+     "7": -1,
+     "8": 1,
+     "2": 1,
+     "5": 2,
+     "3": 2,
+     "6": 0
+    }
+   },
+   {
+    "home": true,
+    "match": {
+     "date": 1797701400,
+     "home": {
+      "id": 10,
+      "name": "Club 10",
+      "slug": "club-10",
+      "score": 1
+     },
+     "away": {
+      "id": 7,
+      "name": "Club 7",
+      "slug": "club-7",
+      "score": 3
+     },
+     "round": {
+      "id": 517,
+      "name": "Jornada 17",
+      "short": "J17"
+     }
+    },
+    "events": [],
+    "points": {
+     "1": -2,
+     "7": 3,
+     "8": 1,
+     "2": 2,
+     "5": 0,
+     "3": 3,
+     "6": 0
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "status": 200,
+ "data": {
+  "account": {
+   "id": 1,
+   "name": "Cuenta de prueba"
+  },
+  "leagues": [
+   {
+    "id": 1,
+    "name": "Liga de prueba",
+    "scoreID": 5,
+    "type": "premium",
+    "user": {
+     "id": 11,
+     "name": "Mánager 11"
+    },
+    "settings": {
+     "lineupCaptain": true,
+     "lineupCaptainMaxValue": 9,
+     "lineupCaptainPositions": 0,
+     "lineupStriker": true,
+     "lineupStrikerMaxValue": 0,
+     "lineupStrikerPositions": 0,
+     "lineupAllowExtra": true,
+     "lineupMultiPos": true,
+     "lineupMaxClubPlayers": 4,
+     "clause": "steal",
+     "clauseIncrement": 1,
+     "splitRound": "end"
+    }
+   }
+  ]
+ }
+}

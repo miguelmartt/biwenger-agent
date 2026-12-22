@@ -1,16 +1,10 @@
-"""Cliente HTTP no oficial de Biwenger.
+"""La sesión con Biwenger: login, cabeceras, versión de la app y reintentos.
 
-Endpoints CONFIRMADOS en vivo inspeccionando una sesión real en
-biwenger.as.com. La autenticación y las tres rutas de lectura
-(user, market, players) están verificadas devolviendo 200. Las acciones de
-escritura (pujar, alinear) están implementadas según la forma documentada por
-la comunidad (pablopb3/biwenger-api, jbujalance/biwenger-java-api) y respetan
-DRY_RUN: conviene validarlas una vez con una acción pequeña real antes de
-confiar en ellas del todo.
+Biwenger no tiene API pública documentada: esto sale de mirar una sesión real de biwenger.as.com
+y del código de su app web.
 
-## Detalles de autenticación descubiertos
-- Base API de la liga:  https://biwenger.as.com/api/v2
-- Base datos de LaLiga: https://cf.biwenger.com/api/v2   (público, sin CORS fuera del navegador)
+## Detalles de autenticación
+- Base API:  https://biwenger.as.com/api/v2
 - Login: POST /api/v2/auth/login {email, password} -> {token}  (JWT)
 - Headers obligatorios en toda petición autenticada:
     Authorization: Bearer <token>
@@ -37,7 +31,6 @@ from core.redact import register_secret
 logger = logging.getLogger(__name__)
 
 API_BASE = "https://biwenger.as.com/api/v2"
-CF_BASE = "https://cf.biwenger.com/api/v2"
 WEB_URL = "https://biwenger.as.com/"
 # La web carga su bundle desde cdn.biwenger.com/app/v<versión>/…: ese número es el X-Version vigente.
 APP_VERSION_RE = re.compile(r"cdn\.biwenger\.com/app/v(\d+)")
@@ -125,8 +118,7 @@ class BiwengerSession:
         team_id: str | None = None,
     ) -> None:
         self._session = requests.Session()
-        # User-Agent de navegador real: la API de Biwenger (y su CDN cf.biwenger,
-        # tras Cloudflare) devuelve 403 a clientes que parecen bots (python-requests).
+        # User-Agent de navegador: con el de python-requests, la API de Biwenger devuelve 403.
         self._session.headers.update(
             {
                 "User-Agent": (
@@ -142,11 +134,11 @@ class BiwengerSession:
         # caliente vía /token) y si no, en el .env.
         self._token: str | None = self._active_token()
         self._manual_token = bool(self._token)
+        self._rejected_token: str | None = None  # el token manual que Biwenger ya no acepta
         # La versión detectada y guardada en la BD manda sobre la del .env, que se queda vieja.
-        self._app_version = app_version or self._stored_app_version() or settings.biwenger_app_version or "631"
+        self._app_version = app_version or self._stored_app_version() or settings.biwenger_app_version or "632"
         self._league_id = league_id or settings.biwenger_league_id
         self._team_id = team_id or settings.biwenger_user_id  # X-User = id del equipo
-        self._account_id: int | None = None
         if self._token:
             self._session.headers.update(self._base_headers())
 
@@ -164,7 +156,7 @@ class BiwengerSession:
     def _sync_token(self) -> None:
         """Si el token de la BD ha cambiado (lo renovaste con /token), lo adopta."""
         active = self._active_token()
-        if active and active != self._token:
+        if active and active not in (self._token, self._rejected_token):
             self._token = active
             self._manual_token = True
             self._session.headers.update(self._base_headers())
@@ -201,8 +193,8 @@ class BiwengerSession:
             from bot.telegram_bot import send_message
             send_message(f"🔄 Biwenger ha actualizado su app (versión {old} → {detected}). "
                          "Me he adaptado solo; no tienes que hacer nada.")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001 - el aviso es lo de menos: ya está adaptado
+            logger.warning("No pude avisar de la versión nueva: %s", type(exc).__name__)
         return True
 
     def update_token(self, new_token: str) -> None:
@@ -267,27 +259,42 @@ class BiwengerSession:
     def _resolve_context(self) -> None:
         """Rellena league_id y team_id (X-User) desde /account si faltan.
 
-        /account devuelve las ligas del usuario, y dentro de cada liga el id
-        del equipo (que es lo que va en X-User). Solo hace falta si no lo has
-        puesto a mano en el .env.
+        /account devuelve tus ligas y, en cada una, el id de tu equipo (lo que va en X-User). Si
+        tienes varias y no has elegido con BIWENGER_LEAGUE_ID, se usa la primera y se avisa.
         """
         if self._league_id and self._team_id:
             return
-        resp = self._session.get(
-            f"{API_BASE}/account",
-            headers={k: v for k, v in self._base_headers().items() if k not in ("X-League", "X-User")},
-            timeout=15,
-        )
-        resp.raise_for_status()
-        data = resp.json().get("data", {})
-        self._account_id = data.get("account", {}).get("id")
-        leagues = data.get("leagues", [])
+        leagues = self._account_leagues()
         if not leagues:
             raise BiwengerAuthError("La cuenta no tiene ligas asociadas")
-        league = leagues[0]  # con una sola liga; si hay varias, elige por id en settings
-        self._league_id = self._league_id or str(league["id"])
-        self._team_id = self._team_id or str(league.get("user", {}).get("id"))
+        if self._league_id:
+            league = next((lg for lg in leagues if str(lg.get("id")) == str(self._league_id)), None)
+            if league is None:
+                raise BiwengerAuthError("BIWENGER_LEAGUE_ID no es ninguna de las ligas de tu cuenta")
+        else:
+            league = leagues[0]
+            if len(leagues) > 1:
+                logger.warning("Tu cuenta tiene %s ligas y uso la primera: elige otra con "
+                               "BIWENGER_LEAGUE_ID (python main.py --check las enseña).", len(leagues))
+        self._league_id = str(league["id"])
+        self._team_id = self._team_id or str((league.get("user") or {}).get("id"))
         self._session.headers.update(self._base_headers())
+
+    def _account_leagues(self) -> list[dict]:
+        # Sin X-League ni X-User: un id equivocado en el .env haría fallar justo lo que lo aclara.
+        headers = {**self._base_headers(), "X-League": None, "X-User": None}
+        resp = self._session.request("GET", f"{API_BASE}/account", headers=headers, timeout=15)
+        resp.raise_for_status()
+        return (resp.json().get("data") or {}).get("leagues") or []
+
+    def get_leagues(self) -> list[dict]:
+        """Las ligas de tu cuenta: [{id, name}]."""
+        self._ensure_auth()
+        return [{"id": lg.get("id"), "name": lg.get("name", "?")} for lg in self._account_leagues()]
+
+    def context(self) -> tuple[str, str]:
+        """(id de la liga, id de tu equipo) con los que se hacen las peticiones."""
+        return str(self._league_id or ""), str(self._team_id or "")
 
     def _ensure_auth(self) -> None:
         if self._token:
@@ -318,6 +325,9 @@ class BiwengerSession:
                 "Actualiza BIWENGER_APP_VERSION al número de cdn.biwenger.com/app/vXXX."
             )
         if resp.status_code == 401:
+            if self._manual_token and settings.biwenger_email and settings.biwenger_password:
+                logger.warning("El token de Biwenger ya no vale; entro con el correo y la contraseña.")
+                self._rejected_token, self._manual_token = self._token, False
             if self._manual_token:
                 # No hay credenciales con las que re-loguear: hay que renovar el token a mano.
                 raise BiwengerTokenExpired(

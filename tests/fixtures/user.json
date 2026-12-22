@@ -1,0 +1,121 @@
+{
+ "status": 200,
+ "data": {
+  "id": 11,
+  "name": "Mánager 11",
+  "balance": 4250000,
+  "offers": [],
+  "lineup": {
+   "type": "4-4-2",
+   "playersID": [
+    105,
+    101,
+    102,
+    103,
+    104,
+    106,
+    107,
+    108,
+    109,
+    110,
+    null
+   ],
+   "reservesID": [
+    null,
+    null,
+    null,
+    null
+   ],
+   "captain": {
+    "id": 101
+   },
+   "striker": {
+    "id": 109
+   },
+   "coach": null
+  },
+  "players": [
+   {
+    "id": 105,
+    "owner": {
+     "date": 1790000000,
+     "price": 1000000,
+     "clause": 2000000
+    }
+   },
+   {
+    "id": 101,
+    "owner": {
+     "date": 1790000001,
+     "price": 1010000,
+     "clause": 2050000,
+     "invested": 300000
+    }
+   },
+   {
+    "id": 102,
+    "owner": {
+     "date": 1790000002,
+     "price": 1020000,
+     "clause": 2100000
+    }
+   },
+   {
+    "id": 103,
+    "owner": {
+     "date": 1790000003,
+     "price": 1030000,
+     "clause": 2150000
+    }
+   },
+   {
+    "id": 104,
+    "owner": {
+     "date": 1790000004,
+     "price": 1040000,
+     "clause": 2200000
+    }
+   },
+   {
+    "id": 106,
+    "owner": {
+     "date": 1790000005,
+     "price": 1050000,
+     "clause": 2250000
+    }
+   },
+   {
+    "id": 107,
+    "owner": {
+     "date": 1790000006,
+     "price": 1060000,
+     "clause": 2300000
+    }
+   },
+   {
+    "id": 108,
+    "owner": {
+     "date": 1790000007,
+     "price": 1070000,
+     "clause": 2350000
+    }
+   },
+   {
+    "id": 109,
+    "owner": {
+     "date": 1790000008,
+     "price": 1080000,
+     "clause": 2400000
+    }
+   },
+   {
+    "id": 110,
+    "owner": {
+     "date": 1790000009,
+     "price": 1090000,
+     "clause": 2450000
+    }
+   }
+  ]
+ }
+}

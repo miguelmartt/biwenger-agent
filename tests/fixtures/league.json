@@ -1,0 +1,52 @@
+{
+ "status": 200,
+ "data": {
+  "id": 1,
+  "name": "Liga de prueba",
+  "type": "premium",
+  "scoreID": 5,
+  "settings": {
+   "lineupCaptain": true,
+   "lineupCaptainMaxValue": 9,
+   "lineupCaptainPositions": 0,
+   "lineupStriker": true,
+   "lineupStrikerMaxValue": 0,
+   "lineupStrikerPositions": 0,
+   "lineupAllowExtra": true,
+   "lineupMultiPos": true,
+   "lineupMaxClubPlayers": 4,
+   "clause": "steal",
+   "clauseIncrement": 1,
+   "splitRound": "end"
+  },
+  "standings": [
+   {
+    "id": 11,
+    "name": "Mánager 11",
+    "points": 640,
+    "position": 1,
+    "teamValue": 61000000,
+    "teamValueInc": 150000,
+    "role": "admin"
+   },
+   {
+    "id": 12,
+    "name": "Mánager 12",
+    "points": 622,
+    "position": 2,
+    "teamValue": 58500000,
+    "teamValueInc": -90000,
+    "role": null
+   },
+   {
+    "id": 13,
+    "name": "Mánager 13",
+    "points": 598,
+    "position": 3,
+    "teamValue": 60200000,
+    "teamValueInc": 0,
+    "role": null
+   }
+  ]
+ }
+}
