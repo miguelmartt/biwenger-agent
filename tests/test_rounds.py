@@ -11,7 +11,7 @@ import time
 import pytest
 
 import bot.telegram_bot
-import core.client
+import core.session
 from core.client import BiwengerClient, BiwengerVersionError, detect_app_version
 from data.db import get_setting, init_db
 
@@ -115,7 +115,7 @@ def test_old_version_is_detected_adopted_and_remembered(monkeypatch, notices):
     client = BiwengerClient(app_version="631", league_id="1", team_id="2")
     client._token = "t"
     calls = _versioned_api(client, accepted="632")
-    monkeypatch.setattr(core.client, "detect_app_version", lambda session=None: "632")
+    monkeypatch.setattr(core.session, "detect_app_version", lambda session=None: "632")
 
     assert client._request("GET", "https://example.test/api") == {"data": {"ok": True}}
     assert calls[-1] == "632"
@@ -130,7 +130,7 @@ def test_old_version_without_a_readable_web_fails_loudly(monkeypatch, notices):
     client = BiwengerClient(app_version="631", league_id="1", team_id="2")
     client._token = "t"
     _versioned_api(client, accepted="632")
-    monkeypatch.setattr(core.client, "detect_app_version", lambda session=None: None)
+    monkeypatch.setattr(core.session, "detect_app_version", lambda session=None: None)
 
     with pytest.raises(BiwengerVersionError):
         client._request("GET", "https://example.test/api")
