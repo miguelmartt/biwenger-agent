@@ -19,7 +19,7 @@ from bot import views
 from bot.commands import REPORT_BUTTONS
 from bot.telegram_bot import Html, send_message
 from core import services
-from core.client import BiwengerClient
+from core.client import BiwengerClient, BiwengerRateLimited
 from core.models import STATUS_LABELS
 from core.parsers import first_kickoff
 from core.redact import describe_error
@@ -30,6 +30,10 @@ from scheduler.health import JobHealth
 logger = logging.getLogger(__name__)
 # APScheduler apunta cada ejecución: con un trabajo por minuto, tapa todo lo demás en el log.
 logging.getLogger("apscheduler").setLevel(logging.WARNING)
+# Que Biwenger no admita más peticiones durante unas horas lo apunta una vez scheduler/health.py: sobra
+# la traza que APScheduler añade por cada trabajo.
+logging.getLogger("apscheduler.executors.default").addFilter(
+    lambda record: not (record.exc_info and isinstance(record.exc_info[1], BiwengerRateLimited)))
 
 TZ = ZoneInfo("Europe/Madrid")
 # Si el equipo estaba dormido o el proceso ocupado, un trabajo vale hasta estos segundos tarde.

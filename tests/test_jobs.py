@@ -57,17 +57,21 @@ def test_summary_is_repeated_until_it_arrives(world, monkeypatch):
     assert len(sent) == 1 and get_setting("last_summary_round") == "5016"
 
 
+@pytest.mark.parametrize("between_rounds", [False, True])  # Biwenger puede tardar en activar la siguiente
 @pytest.mark.parametrize("before, saved", [(2 * DAY, False), (DAY - 60, True), (600, True), (-60, False)])
-def test_predictions_are_saved_the_day_before_the_round(world, monkeypatch, before, saved):
+def test_predictions_are_saved_the_day_before_the_round(world, monkeypatch, before, saved, between_rounds):
     api, _ = world
+    api.between_rounds = between_rounds
     _at(monkeypatch, api, before)
     jobs.job_save_predictions()
     assert bool(pending_actuals()) is saved
 
 
+@pytest.mark.parametrize("between_rounds", [False, True])
 @pytest.mark.parametrize("before, acts", [(5 * 3600, False), (3 * 3600, True), (-60, False)])
-def test_auto_lineup_only_acts_before_the_first_game(world, monkeypatch, before, acts):
+def test_auto_lineup_only_acts_before_the_first_game(world, monkeypatch, before, acts, between_rounds):
     api, sent = world
+    api.between_rounds = between_rounds
     set_setting("auto_lineup", "on")
     _at(monkeypatch, api, before)
     jobs.job_auto_lineup()

@@ -71,6 +71,7 @@ class DemoApi:
         self.league_type = league_type
         self.settings = {**SETTINGS, **(settings or {})}
         self.writes: list[tuple[str, str, dict | None, dict | None]] = []
+        self.between_rounds = False  # con True, como al acabar una jornada: ninguna activa todavía
         self._build_players()
         self._build_rounds()
         self._play_season()
@@ -299,7 +300,7 @@ class DemoApi:
             "scoreID": 5,
             "season": {"id": "2027", "rounds": [
                 {k: r[k] for k in ("id", "name", "short", "status", "part") if k in r} for r in self.rounds]},
-            "activeEvents": [{
+            "activeEvents": [] if self.between_rounds else [{
                 "id": self.active["id"], "name": self.active["name"], "short": self.active["short"], "type": "round",
                 "status": self.active["status"], "end": self.active["start"] + 4 * DAY,
                 "games": [self._game_json(g, difficulty=self.active["status"] == "pending")

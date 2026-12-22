@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import collections
 import dataclasses
+import logging
 import time
 from datetime import datetime, timedelta
 
@@ -168,6 +169,16 @@ def test_one_notice_for_every_job_and_one_when_it_is_over():
     health.on_success("sync_state")
     health.on_success("sync_state")
     assert len(sent) == 3 and sent[2].startswith("✅")
+
+
+def test_the_log_keeps_one_line_for_the_whole_pause(caplog):
+    log = logging.getLogger("apscheduler.executors.default")  # donde APScheduler apunta los fallos
+    for error in (BiwengerRateLimited(int(time.time()) + 3600), RuntimeError("otra cosa")):
+        try:
+            raise error
+        except RuntimeError:
+            log.exception("Job raised an exception")
+    assert [record.exc_info[1] for record in caplog.records] == [error]
 
 
 def test_the_bot_says_until_when():
