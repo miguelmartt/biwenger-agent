@@ -10,7 +10,7 @@ import dataclasses
 import os
 import stat
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -40,6 +40,8 @@ class _Client:
         self.my_clause = 3_000_000
         self.my_price = 2_000_000
         self.i_own = True
+        self.cost_per_euro = 1
+        self.locked_until = 0
         self.writes: list[tuple] = []
 
     def get_player(self, pid):
@@ -49,7 +51,7 @@ class _Client:
         if not self.listed:
             return []
         return [MarketListing(player_id=PID, price=self.price,
-                              until=datetime.fromtimestamp(self.until, tz=timezone.utc))]
+                              until=datetime.fromtimestamp(self.until, tz=UTC))]
 
     def get_balance(self):
         return self.balance
@@ -60,7 +62,8 @@ class _Client:
 
     def get_manager_clauses(self, user_id):
         assert user_id == RIVAL
-        return {PID: {"clause": self.rival_clause, "buy_price": 1}} if self.rival_owns else {}
+        info = {"clause": self.rival_clause, "buy_price": 1, "locked_until": self.locked_until}
+        return {PID: info} if self.rival_owns else {}
 
     def place_bid(self, pid, amount, seller_id=None):
         self.writes.append(("bid", pid, amount))
@@ -68,8 +71,13 @@ class _Client:
     def pay_clause(self, pid, amount, owner_id=None):
         self.writes.append(("clause", pid, amount, owner_id))
 
-    def raise_clause(self, pid, amount):
-        self.writes.append(("raise", pid, amount))
+    def clause_raise_cost(self, pid, new_clause, team=None):
+        if not self.i_own:
+            raise ValueError("ese jugador no está en tu plantilla")
+        return (new_clause - self.my_clause) * self.cost_per_euro
+
+    def raise_clause(self, pid, amount, max_cost=None):
+        self.writes.append(("raise", pid, amount, max_cost))
 
     def list_for_sale(self, pid, price):
         self.writes.append(("sell", pid, price))
@@ -98,7 +106,7 @@ def test_confirmation_runs_only_once():
 
 
 def test_claim_is_atomic():
-    batch, ids = db.create_pending_actions([{"mode": "s", "player_id": PID, "amount": 1, "ref_price": 1}])
+    _, ids = db.create_pending_actions([{"mode": "s", "player_id": PID, "amount": 1, "ref_price": 1}])
     assert db.claim_pending_action(ids[0])[0] == "ok"
     assert db.claim_pending_action(ids[0])[0] == "used"
     assert db.claim_pending_action("noexiste")[0] == "missing"
@@ -165,6 +173,14 @@ def test_clause_without_balance_is_refused():
     client.balance = 5_500_000  # 5,5 M - 1 M de colchón < 5 M de cláusula
     text, _ = handle_callback(do, client)
     assert "colchón" in text and client.writes == []
+
+
+def test_locked_clause_is_refused():
+    client = _Client()
+    do = _ask_clause(client)
+    client.locked_until = int(time.time()) + 86_400
+    text, _ = handle_callback(do, client)
+    assert "bloqueada" in text and client.writes == []
 
 
 def _bid_confirm(client, level="Competitiva"):
@@ -251,6 +267,20 @@ def test_sell_price_changed_since_asked():
     client.my_price = 2_500_000
     text, _ = handle_callback(_data(buttons, "do:")[0], client)
     assert "valor de mercado" in text and client.writes == []
+
+
+def test_raise_clause_shows_what_it_costs_and_never_pays_more():
+    client = _Client()
+    text, buttons = handle_callback(f"ask:u:{PID}:6000000", client)
+    assert "Te cuesta 3.000.000€" in text
+    client.cost_per_euro = 2  # la liga ha cambiado lo que cuesta
+    result, _ = handle_callback(_data(buttons, "do:")[0], client)
+    assert "cuesta ahora 6.000.000€" in result and client.writes == []
+
+    client = _Client()
+    _, buttons = handle_callback(f"ask:u:{PID}:6000000", client)
+    handle_callback(_data(buttons, "do:")[0], client)
+    assert client.writes == [("raise", PID, 6_000_000, 3_000_000)]
 
 
 def test_raise_clause_checks_ownership_and_cost():

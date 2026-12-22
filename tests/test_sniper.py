@@ -2,12 +2,13 @@
 solo en el mismo anuncio en que se marcó y solo si el saldo lo cubre."""
 from __future__ import annotations
 
+import dataclasses
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
+from bidding.sniper import SNIPE_WINDOW_SECONDS, process_snipes
 from core.models import MarketListing
 from data.db import active_snipe_targets, add_snipe_target, cancel_snipe, init_db, list_snipe_targets
-from bidding.sniper import process_snipes, SNIPE_WINDOW_SECONDS
 
 # Un vendedor cualquiera: lo que importa es que NO es None (lo vende un compañero).
 TEAMMATE_ID = 123456
@@ -41,7 +42,7 @@ def _until(secs_to_close):
 def _listing(pid, until, seller_id=None, price=150000):
     return MarketListing(
         player_id=pid, price=price,
-        until=datetime.fromtimestamp(until, tz=timezone.utc),
+        until=datetime.fromtimestamp(until, tz=UTC),
         seller_id=seller_id,
     )
 
@@ -68,6 +69,28 @@ def test_snipe_fires_only_near_close():
     process_snipes(c2)
     assert c2.bids == [(555, 200000)]
     assert active_snipe_targets() == []  # ya no está pendiente
+
+
+def test_snipe_does_not_bid_on_a_market_that_just_closed():
+    # El anuncio aún sale en la lista, pero su hora ya ha pasado.
+    until = _until(-5)
+    add_snipe_target(557, "Tarde", 200000, listing_until=until)
+    client = _Client([_listing(557, until)])
+    messages = process_snipes(client)
+    assert client.bids == [] and _status(557) == "expired"
+    assert "ya cerró" in messages[0]
+
+
+def test_snipe_in_dry_run_is_not_marked_as_done(monkeypatch):
+    from bidding import sniper
+
+    soon = _until(30)
+    for dry_run, status in ((True, "simulated"), (False, "done")):
+        monkeypatch.setattr(sniper, "settings", dataclasses.replace(sniper.settings, dry_run=dry_run))
+        add_snipe_target(558, "Chollo", 200000, listing_until=soon)
+        messages = process_snipes(_Client([_listing(558, soon)]))
+        assert _status(558) == status
+        assert ("MODO PRUEBA" in messages[0]) is dry_run
 
 
 def test_snipe_ignores_teammate_listings():

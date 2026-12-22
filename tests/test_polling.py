@@ -160,3 +160,41 @@ def test_token_message_is_deleted_after_storing(tg):
     assert client.token == "eyJabc.def.ghi"
     assert tg.deleted == [55]
     assert "borrado" in tg.sent[0]
+
+
+# --------------------------------------------------------------------------- #
+# Cuando Telegram no responde
+# --------------------------------------------------------------------------- #
+def test_waits_longer_and_longer():
+    assert [polling.retry_wait(n) for n in (1, 2, 3, 6, 7, 50)] == [5, 10, 20, 160, 300, 300]
+    assert polling.retry_wait(1, retry_after=42) == 42
+
+
+class _Stop(BaseException):
+    """Para salir del bucle, que no termina nunca."""
+
+
+def test_a_short_outage_does_not_fill_the_log(monkeypatch, caplog):
+    outcomes = [polling.TelegramError("getUpdates falló: ReadTimeout")] * 5 + [[], _Stop()]
+    waits: list[int] = []
+
+    def get_updates(offset, timeout=30):
+        if timeout == 0:
+            return []
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(polling, "settings", dataclasses.replace(
+        polling.settings, telegram_bot_token="1:prueba", telegram_chat_id=str(ME)))
+    monkeypatch.setattr(polling, "BiwengerClient", lambda: None)
+    monkeypatch.setattr(polling, "set_commands", lambda commands: None)
+    monkeypatch.setattr(polling, "get_updates", get_updates)
+    monkeypatch.setattr(polling.time, "sleep", waits.append)
+    with caplog.at_level("INFO", logger=polling.logger.name), pytest.raises(_Stop):
+        polling.run_polling()
+    assert waits == [5, 10, 20, 40, 80]
+    warnings = [r.message for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1 and "3 intentos" in warnings[0]
+    assert any("vuelve a responder" in r.message for r in caplog.records)

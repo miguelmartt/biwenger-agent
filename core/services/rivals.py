@@ -156,19 +156,14 @@ def refresh_daily_analysis(client: BiwengerClient, catalog: dict[int, Player] | 
     set_setting("cache_punishment", pun)
 
 
-def daily_digest(client: BiwengerClient | None = None, catalog: dict[int, Player] | None = None,
-                 consume: bool = False) -> str | None:
+def daily_digest() -> str | None:
     """Resumen diario, LEÍDO DE CACHÉ (instantáneo): movimientos de rivales
     acumulados del día + infracciones del reglamento + zona de castigo. Devuelve el
-    texto o None si no hay nada.
-
-    - `consume=True` (job de las 15:00): vacía los movimientos acumulados tras leerlos.
-    - `consume=False` (botón bajo demanda): solo muestra, no vacía nada.
-    """
+    texto o None si no hay nada. No vacía lo acumulado: eso lo hace el envío de las
+    15:00, y solo si el mensaje ha llegado."""
     import json
 
-    from data.db import (clear_pending_rival_moves, get_pending_rival_moves,
-                         get_setting)
+    from data.db import get_pending_rival_moves, get_setting
 
     parts: list[str] = []
 
@@ -192,9 +187,6 @@ def daily_digest(client: BiwengerClient | None = None, catalog: dict[int, Player
     punishment = get_setting("cache_punishment") or ""
     if punishment:
         parts.append(punishment)
-
-    if consume and moves:
-        clear_pending_rival_moves()
 
     if not parts:
         return None

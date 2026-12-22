@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from core.models import Player
 from config.settings import settings
+from core.models import Player
 
 # Cuánto por encima del valor de mercado estamos dispuestos a pagar según
 # lo urgente que sea el fichaje. Son puntos de partida razonables, ajusta a gusto.

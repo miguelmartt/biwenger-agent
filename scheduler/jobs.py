@@ -1,15 +1,14 @@
-"""Orquestación de todos los jobs periódicos en un único proceso APScheduler.
+"""Los trabajos periódicos, en un único proceso APScheduler.
 
-Un solo proceso (en vez de varios scripts sueltos con cron) para que todo
-comparta el mismo cliente autenticado, el mismo log y el mismo estado de
-DRY_RUN — y para que el sniper pueda dispararse con precisión de segundos
-sin depender de la granularidad de minutos de un cron tradicional.
+Un solo proceso (en vez de varios scripts con cron) para que todos compartan el mismo cliente
+autenticado, el mismo log y el mismo DRY_RUN.
 """
 from __future__ import annotations
 
 import logging
 import time
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED
 from apscheduler.schedulers.blocking import BlockingScheduler
@@ -21,22 +20,23 @@ from bot.commands import REPORT_BUTTONS
 from bot.telegram_bot import Html, send_message
 from core import services
 from core.client import BiwengerClient
+from core.models import STATUS_LABELS
+from core.redact import describe_error
 from data.db import detect_status_changes, init_db, save_player_snapshots
 from live.tracker import live_updates
 from scheduler.health import JobHealth
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
+# APScheduler apunta cada ejecución: con un trabajo por minuto, tapa todo lo demás en el log.
+logging.getLogger("apscheduler").setLevel(logging.WARNING)
+
+TZ = ZoneInfo("Europe/Madrid")
+# Si el equipo estaba dormido o el proceso ocupado, un trabajo vale hasta estos segundos tarde.
+MISFIRE_GRACE = 600
+# La alineación automática se pone en este rato antes del primer partido de la jornada.
+AUTO_LINEUP_WINDOW = 4 * 3600
 
 client = BiwengerClient()
-
-# Etiquetas legibles para los cambios de estado de un jugador.
-STATUS_LABEL = {
-    "injured": "🤕 lesionado",
-    "sanctioned": "🟥 sancionado",
-    "suspended": "🟥 sancionado",
-    "doubt": "⚠️ en duda",
-}
 
 
 def job_sync_state() -> None:
@@ -58,7 +58,8 @@ def job_sync_state() -> None:
     if changes:
         lines = ["🚑 Cambios en tu plantilla:"]
         for player, _old, new in changes:
-            lines.append(f"  {STATUS_LABEL.get(new, new)} — {player.name} (revisa tu alineación)")
+            icon, label = STATUS_LABELS.get(new, ("🚫", new))
+            lines.append(f"  {icon} {label} — {player.name} (revisa tu alineación)")
         send_message("\n".join(lines))
 
     # Alerta proactiva: chollos excepcionales NUEVOS en el mercado libre (con dedup).
@@ -75,7 +76,7 @@ def job_sync_state() -> None:
     try:
         services.collect_rival_moves(client, catalog)
     except Exception as exc:  # noqa: BLE001 - no dejes que tumbe el snapshot
-        logger.warning("job_sync_state: espía de rivales no concluyente (%s)", exc)
+        logger.warning("job_sync_state: espía de rivales no concluyente (%s)", describe_error(exc))
 
     # Las ventas urgentes ya no llegan sueltas: van en el parte diario (menos mensajes).
 
@@ -102,14 +103,25 @@ def job_daily_report() -> None:
 
 
 def job_save_predictions() -> None:
-    """Guarda las predicciones de la jornada (para que el bot aprenda luego)."""
+    """Guarda lo que se espera de cada jugador y la quiniela durante el día antes de la jornada. Corre
+    cada hora: manda lo último que se sabía antes de empezar."""
+    first = _first_kickoff(client.get_active_round())
+    if not first or not 0 < first - time.time() <= 24 * 3600:
+        return
     n = services.save_predictions_for_round(client)
-    logger.info("job_save_predictions: guardadas %s predicciones", n)
+    games = services.save_quiniela_for_round(client)
+    logger.info("job_save_predictions: %s predicciones y %s partidos de quiniela", n, games)
 
 
 def job_postmatch() -> None:
-    """Resumen de la jornada + aprendizaje, los lunes por la mañana."""
-    send_message(services.postmatch_message(client))
+    """El resumen de la jornada, en cuanto Biwenger reparte los puntos. Uno por jornada."""
+    round_id = services.pending_summary(client)
+    if round_id and send_message(services.postmatch_message(client, round_id)):
+        services.mark_summary_sent(round_id)
+
+
+def job_learning() -> None:
+    """Apunta los puntos reales de lo que se predijo y, si mejora, ajusta el predictor."""
     learned = services.learn_from_round(client)
     if learned:
         send_message(learned)
@@ -122,19 +134,21 @@ def job_daily_analysis() -> None:
     try:
         services.refresh_daily_analysis(client)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("job_daily_analysis: no concluyente (%s)", exc)
+        logger.warning("job_daily_analysis: no concluyente (%s)", describe_error(exc))
 
 
 def job_rival_digest() -> None:
     """Resumen ÚNICO diario (15:00): movimientos de rivales del día + infracciones
-    del reglamento + zona de castigo, en un solo mensaje. Vacía lo acumulado."""
+    del reglamento + zona de castigo, en un solo mensaje. Vacía lo acumulado si ha llegado."""
+    from data.db import clear_pending_rival_moves
+
     try:
         services.refresh_daily_analysis(client)  # datos frescos justo antes de enviar
-        digest = services.daily_digest(consume=True)
-        if digest:
-            send_message(digest)
+        digest = services.daily_digest()
+        if digest and send_message(digest):
+            clear_pending_rival_moves()
     except Exception as exc:  # noqa: BLE001
-        logger.warning("job_rival_digest: resumen diario no concluyente (%s)", exc)
+        logger.warning("job_rival_digest: resumen diario no concluyente (%s)", describe_error(exc))
 
 
 def job_token_health() -> None:
@@ -159,19 +173,20 @@ def job_sniper() -> None:
         send_message(message)
 
 
+def _first_kickoff(active: dict | None) -> int:
+    """Cuándo empieza el primer partido de una jornada (epoch); 0 si no se sabe."""
+    return min((int(g["date"]) for g in (active or {}).get("games") or [] if g.get("date")), default=0)
+
+
 def job_auto_lineup() -> None:
     """Si la auto-alineación está activada, pone el once óptimo unas horas antes
-    del primer partido de la jornada. Corre cada hora pero solo actúa en la ventana."""
+    del primer partido de la jornada. Corre cada 20 minutos pero solo actúa en la ventana."""
     from data.db import get_setting
 
     if get_setting("auto_lineup") != "on":
         return
-    fixtures = client.get_round_fixtures()
-    dates = [f.date for f in fixtures if f.date]
-    if not dates:
-        return
-    seconds_to_first = min(dates) - int(time.time())
-    if 0 < seconds_to_first <= 4 * 3600:  # dentro de las 4h antes del primer partido
+    first = _first_kickoff(client.get_lineup_round())
+    if first and 0 < first - time.time() <= AUTO_LINEUP_WINDOW:
         message = services.auto_set_lineup(client)
         if message:
             send_message(message)
@@ -190,7 +205,8 @@ def _on_job_event(event) -> None:
 
 def build_scheduler() -> BlockingScheduler:
     init_db()
-    scheduler = BlockingScheduler(timezone="Europe/Madrid")
+    scheduler = BlockingScheduler(timezone=TZ, job_defaults={
+        "coalesce": True, "max_instances": 1, "misfire_grace_time": MISFIRE_GRACE})
     scheduler.add_listener(_on_job_event, EVENT_JOB_ERROR | EVENT_JOB_EXECUTED)
 
     # Sincroniza precios/puntos y detecta lesiones (silencioso salvo cambios).
@@ -199,12 +215,15 @@ def build_scheduler() -> BlockingScheduler:
     scheduler.add_job(job_daily_report, CronTrigger(hour=9), id="daily_report")
     # Seguimiento en vivo: cada 5 min, pero solo actúa si hay partido en curso.
     scheduler.add_job(job_live_tracking, CronTrigger(minute="*/5"), id="live_tracking")
-    # Guardar predicciones de la jornada (viernes, antes de que se juegue).
-    scheduler.add_job(job_save_predictions, CronTrigger(day_of_week="fri", hour=12), id="save_predictions")
-    # Resumen de la jornada + aprendizaje: lunes por la mañana.
-    scheduler.add_job(job_postmatch, CronTrigger(day_of_week="mon", hour=10), id="postmatch")
+    # Predicciones y quiniela: cada hora, pero solo guarda en las 24 h antes de la jornada.
+    scheduler.add_job(job_save_predictions, CronTrigger(minute=5), id="save_predictions")
+    # Resumen de la jornada: se mira tres veces al día si hay alguna terminada sin contar.
+    scheduler.add_job(job_postmatch, CronTrigger(hour="10,14,20"), id="postmatch")
+    # Aprendizaje: de madrugada, que pide los puntos jugador a jugador.
+    scheduler.add_job(job_learning, CronTrigger(hour=5, minute=15), id="learning")
     # Auto-puja (sniping): cada minuto, puja por los objetivos cuyo cierre es inminente.
-    scheduler.add_job(job_sniper, CronTrigger(minute="*"), id="sniper")
+    # Tarde no vale: si se pasa el minuto, el mercado puede haber cerrado.
+    scheduler.add_job(job_sniper, CronTrigger(minute="*"), id="sniper", misfire_grace_time=30)
     # Salud del token: chequeo diario, avisa con antelación si caducó.
     scheduler.add_job(job_token_health, CronTrigger(hour=8), id="token_health")
     # Espía de rivales: UN único resumen diario a las 15:00 con todos los
@@ -215,19 +234,13 @@ def build_scheduler() -> BlockingScheduler:
     scheduler.add_job(job_daily_analysis, CronTrigger(hour="*/3"), id="daily_analysis")
     # Y una ejecución inicial poco después de arrancar, para poblar la caché ya.
     scheduler.add_job(job_daily_analysis, "date",
-                      run_date=datetime.now() + timedelta(seconds=20), id="daily_analysis_boot")
-    # Auto-alineación (si está activada): revisa cada hora y pone el once óptimo
-    # dentro de la ventana de 4h antes del primer partido de la jornada.
-    scheduler.add_job(job_auto_lineup, CronTrigger(minute=0), id="auto_lineup")
+                      run_date=datetime.now(TZ) + timedelta(seconds=20), id="daily_analysis_boot")
+    # Auto-alineación (si está activada): pone el once óptimo dentro de la ventana de 4 h antes
+    # del primer partido de la jornada.
+    scheduler.add_job(job_auto_lineup, CronTrigger(minute="*/20"), id="auto_lineup")
 
     # Nota: alineación, mercado y quiniela ya NO se envían solos cada día; se piden
     # con los botones del menú o los comandos, para que no te lleguen mensajes de más.
 
     return scheduler
 
-
-if __name__ == "__main__":
-    from core.redact import install_log_redaction
-
-    install_log_redaction()
-    build_scheduler().start()

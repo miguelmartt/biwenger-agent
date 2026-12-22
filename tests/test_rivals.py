@@ -5,7 +5,7 @@ gigante la primera vez, y (b) los diferenciales distinguen tus jugadores únicos
 y las gemas libres que nadie tiene."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from core.models import MarketListing, Player, Position, TeamState
 from core.services import collect_rival_moves, daily_digest, differentials_message, rival_moves
@@ -56,7 +56,7 @@ class _Client:
 
     def get_market(self):
         return [MarketListing(player_id=p.id, price=p.price,
-                              until=datetime.now(timezone.utc), seller_id=None) for p in self._market]
+                              until=datetime.now(UTC), seller_id=None) for p in self._market]
 
     def get_league_managers(self):
         return [{"id": mid, "name": info["name"]} for mid, info in self._rivals.items()]
@@ -97,7 +97,7 @@ def test_rival_moves_service_names_players():
     assert msgs and "Pepe" in msgs[0] and "Nuevo" in msgs[0] and "Fichado" in msgs[0]
 
 
-def test_daily_digest_accumulates_and_consumes():
+def test_daily_digest_shows_what_has_accumulated():
     init_db()
     mine = [_p(1, "Yo")]
     rivals = {10: {"name": "Pepe", "players": [1, 2]}, 11: {"name": "Ana", "players": [5]}}
@@ -111,16 +111,25 @@ def test_daily_digest_accumulates_and_consumes():
     rivals[11]["players"] = []
     assert collect_rival_moves(client, catalog) == 2  # 2 managers con cambios
 
-    # El botón (consume=False) muestra pero NO vacía.
-    view = daily_digest(client, catalog, consume=False)
+    view = daily_digest()
     assert view and "Movimientos de rivales de hoy" in view
     assert "Pepe" in view and "Ana" in view
-    assert daily_digest(client, catalog, consume=False) is not None  # sigue ahí
+    assert daily_digest() == view  # mirarlo no lo vacía
 
-    # El resumen de las 15:00 (consume=True) vacía lo acumulado.
-    sent = daily_digest(client, catalog, consume=True)
-    assert sent is not None
-    assert daily_digest(client, catalog, consume=False) is None  # ya no queda nada
+
+def test_daily_digest_job_only_forgets_what_was_delivered(monkeypatch):
+    from data.db import add_pending_rival_moves
+    from scheduler import jobs
+
+    init_db()
+    add_pending_rival_moves(["Pepe fichó a OtroB"])
+    monkeypatch.setattr(jobs.services, "refresh_daily_analysis", lambda client: None)
+    monkeypatch.setattr(jobs, "send_message", lambda *a, **k: False)  # Telegram no responde
+    jobs.job_rival_digest()
+    assert "OtroB" in daily_digest()
+    monkeypatch.setattr(jobs, "send_message", lambda *a, **k: True)
+    jobs.job_rival_digest()
+    assert daily_digest() is None
 
 
 if __name__ == "__main__":

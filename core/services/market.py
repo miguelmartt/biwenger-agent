@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from config.settings import settings
@@ -10,6 +12,7 @@ from core.client import BiwengerClient
 from core.models import Player
 from core.redact import describe_error, redact
 from core.services.fixtures import _run_factor, _safe_team_fixtures
+from core.services.lineup import safe_rules
 from core.services.rivals import MIN_POINTS_TO_PROTECT
 from core.services.squad import _attach_price_history, _enrich, _fmt, free_market_players
 from economy.analyzer import ClauseRisk, ClauseTarget, build_report
@@ -23,6 +26,10 @@ CLAUSE_RISK_RATIO = 1.4
 
 # Contador de subidas de cláusula automáticas del día ("AAAA-MM-DD:n", en la tabla config).
 AUTO_CLAUSE_DAY_KEY = "autoclause_day"
+# Se marca al encenderla desde /auto. Hasta la 1.0 la subida no llegaba a hacerse nunca (la llamada
+# a Biwenger era otra); ahora gasta saldo de verdad, así que quien la tuviera encendida de antes la
+# tiene que volver a encender.
+AUTO_CLAUSE_CONSENT_KEY = "auto_clause_consent"
 
 MADRID = ZoneInfo("Europe/Madrid")
 
@@ -32,12 +39,16 @@ def clause_opportunities(
 ) -> list[ClauseTarget]:
     """Cláusulas de jugadores de rivales que puedes pagar y rinden bien.
 
-    Solo RECOMENDACIÓN: nunca paga nada. el usuario decide. (Permitido tocar
+    Solo RECOMENDACIÓN: nunca paga nada, decides tú. (Permitido tocar
     cláusulas de compañeros; distinto de la regla de no fichar lo que venden.)
-    Solo entra lo que cabe en tu saldo menos el colchón (lo mismo que se exige al pagarla).
+    Solo entra lo que cabe en tu saldo menos el colchón (lo mismo que se exige al pagarla) y lo
+    que se puede pagar ahora: Biwenger bloquea las cláusulas un tiempo tras un fichaje.
     """
     from bidding.valuation import spendable
 
+    if not safe_rules(client).clauses_payable:
+        return []
+    now = time.time()
     can_spend = spendable(budget)
     targets: list[ClauseTarget] = []
     for manager in client.get_league_managers():
@@ -49,6 +60,8 @@ def clause_opportunities(
         for pid, info in clauses.items():
             clause = info.get("clause")
             if not clause or clause > can_spend:  # solo lo que puedes pagar ya, sin tocar el colchón
+                continue
+            if (info.get("locked_until") or 0) > now:
                 continue
             player = catalog.get(pid)
             if player is None:
@@ -72,6 +85,8 @@ def clause_risks(client: BiwengerClient, catalog: dict[int, Player], team) -> li
     Solo los detecta y propone a cuánto subirla. Quien la sube es tu botón (con
     confirmación) o, si la has encendido en /auto, `auto_raise_clauses`, con sus límites.
     """
+    if not safe_rules(client).clauses_payable:
+        return []  # en tu liga nadie puede pagarla: no hay nada que proteger
     risks: list[ClauseRisk] = []
     for pid, owner in team.owned.items():
         clause = (owner or {}).get("clause")
@@ -94,6 +109,8 @@ def clause_risks(client: BiwengerClient, catalog: dict[int, Player], team) -> li
 
 def economy_report(client: BiwengerClient, catalog: dict[int, Player] | None = None):
     """Construye el informe de economía completo (chollos, cláusulas, protección)."""
+    from bidding.valuation import spendable
+
     catalog = catalog if catalog is not None else client.get_all_players()
     team = client.get_my_team()
     my_players = _enrich(client, team.player_ids, catalog, owned=True)
@@ -102,7 +119,7 @@ def economy_report(client: BiwengerClient, catalog: dict[int, Player] | None = N
     _attach_price_history(client, my_players)
     _attach_price_history(client, market)
 
-    report = build_report(my_players, market, available_budget=team.balance)
+    report = build_report(my_players, market, available_budget=max(spendable(team.balance), 0))
     report.clause_targets = clause_opportunities(client, catalog, team.balance)
     report.clause_risks = clause_risks(client, catalog, team)
     return report
@@ -111,9 +128,9 @@ def economy_report(client: BiwengerClient, catalog: dict[int, Player] | None = N
 def economy_message(client: BiwengerClient, catalog: dict[int, Player] | None = None) -> str:
     return economy_report(client, catalog).as_text()
 
+
 # Umbrales para avisar proactivamente de un chollo EXCEPCIONAL (no de cualquiera).
 ALERT_MIN_EXPECTED = 3.0   # que rinda de verdad, no un suplente barato
-
 ALERT_MIN_VALUE = 5.0      # buena relación puntos/precio
 
 
@@ -149,11 +166,13 @@ def bargain_alerts(client: BiwengerClient, catalog: dict[int, Player] | None = N
 def optimize_squad(client: BiwengerClient, catalog: dict[int, Player] | None = None) -> str:
     """La 'jugada completa': mejores swaps (vende X, ficha Z) para mejorar tu equipo
     dentro de tu presupuesto, ordenados por mejora de puntos esperados."""
+    from bidding.valuation import spendable
+
     catalog = catalog if catalog is not None else client.get_all_players()
     team = client.get_my_team()
     my_players = _enrich(client, team.player_ids, catalog, owned=True)
     market = free_market_players(client, catalog)
-    budget = team.balance
+    budget = max(spendable(team.balance), 0)
     fixtures_by_team = _safe_team_fixtures(client)
 
     def fwd(p: Player) -> float:
@@ -181,12 +200,12 @@ def optimize_squad(client: BiwengerClient, catalog: dict[int, Player] | None = N
         return "🧮 No veo mejoras claras ahora mismo con tu presupuesto. Tu equipo está bien armado."
 
     lines = ["🧮 Mejores jugadas para mejorar tu equipo (mirando las próximas jornadas):"]
-    seen_out = set()
+    used: set[int] = set()
     shown = 0
     for mine, cand, gain, cost, by_calendar in swaps:
-        if mine.id in seen_out:  # no repetir el mismo jugador a vender
+        if used & {mine.id, cand.id}:  # ni vender dos veces al mismo ni fichar dos veces al mismo
             continue
-        seen_out.add(mine.id)
+        used |= {mine.id, cand.id}
         coste = f"coste {_fmt(cost)}€" if cost > 0 else f"te sobran {_fmt(-cost)}€"
         motivo = " 📅 (mejor calendario)" if by_calendar else ""
         lines.append(f"  📤 Vende {mine.name} → 📥 Ficha {cand.name}: +{gain} pts/j ({coste}){motivo}")
@@ -208,7 +227,7 @@ def sell_recommendations(client: BiwengerClient, catalog: dict[int, Player] | No
     _attach_price_history(client, my_players)
     fixtures_by_team = _safe_team_fixtures(client)
 
-    recs = []
+    recs: list[dict[str, Any]] = []
     for p in my_players:
         trend = analyze_trend(p.price_history)
         run_factor = _run_factor(fixtures_by_team.get(p.team_id or -1, []))
@@ -228,6 +247,7 @@ def sell_recommendations(client: BiwengerClient, catalog: dict[int, Player] | No
                          "trend": trend})
     recs.sort(key=lambda r: r["urgency"], reverse=True)
     return recs
+
 
 # Urgencia mínima para un aviso proactivo de venta (evita molestar por caídas leves).
 SELL_ALERT_MIN_URGENCY = 2.5
@@ -271,12 +291,10 @@ def sell_timing_message(client: BiwengerClient, catalog: dict[int, Player] | Non
 
 def auto_raise_clauses(client: BiwengerClient, catalog: dict[int, Player], team) -> list[str]:
     """Si la auto-cláusula está activada (/auto; apagada por defecto), sube la cláusula de tus
-    cracks vulnerables. Gasta saldo con un endpoint aún no confirmado (raise_clause, respeta
-    DRY_RUN), así que va con límites:
+    cracks vulnerables. Gasta saldo, así que va con límites:
 
     - como mucho AUTO_CLAUSE_MAX_PER_DAY intentos al día, salgan bien o mal;
-    - solo si la subida cabe en tu saldo menos el colchón (BUDGET_SAFETY_MARGIN). Como no
-      sabemos cuánto cobra Biwenger exactamente, se cuenta como coste la subida entera;
+    - solo si lo que cuesta cabe en tu saldo menos el colchón (BUDGET_SAFETY_MARGIN);
     - un solo intento por jugador: si sale bien no se vuelve a tocar, y si falla se marca y
       NO se reintenta cada media hora (avisa una vez y la subes tú desde /mercado).
     Si no llega el saldo, no intenta nada ni avisa (se vuelve a mirar en la siguiente pasada).
@@ -286,6 +304,11 @@ def auto_raise_clauses(client: BiwengerClient, catalog: dict[int, Player], team)
 
     if get_setting("auto_clause") != "on":
         return []
+    if get_setting(AUTO_CLAUSE_CONSENT_KEY) != "1":
+        set_setting("auto_clause", "off")
+        return ["🛡️ He apagado la subida de cláusula automática. Hasta ahora no llegaba a subir nada por "
+                "un fallo mío; ya está arreglado y desde ahora sí gasta saldo, así que prefiero que la "
+                "vuelvas a encender tú en /auto si la quieres."]
     today = datetime.now(MADRID).date().isoformat()
     day, _, count = (get_setting(AUTO_CLAUSE_DAY_KEY) or "").partition(":")
     attempts = int(count) if day == today and count.isdigit() else 0
@@ -293,19 +316,24 @@ def auto_raise_clauses(client: BiwengerClient, catalog: dict[int, Player], team)
     messages = []
     for r in clause_risks(client, catalog, team):
         marker = f"autoclause_{r.player.id}"
-        if get_setting(marker):  # ya subida, o falló antes: no se repite
+        done = get_setting(marker)  # ya subida, o falló antes: no se repite
+        if done and not (done == "simulated" and not settings.dry_run):
             continue
         if attempts >= settings.auto_clause_max_per_day:
             logger.info("Auto-cláusula: tope diario alcanzado (%s)", attempts)
             break
-        cost = max(r.suggested_clause - r.clause, 0)
+        try:
+            cost = client.clause_raise_cost(r.player.id, r.suggested_clause, team)
+        except ValueError as exc:
+            logger.info("Auto-cláusula: no subo la de %s (%s)", r.player.id, exc)
+            continue
         if cost > available:
             logger.info("Auto-cláusula: no subo la de %s, no cabe en el saldo menos el colchón", r.player.id)
             continue
         attempts += 1
         set_setting(AUTO_CLAUSE_DAY_KEY, f"{today}:{attempts}")  # cuenta antes de intentar
         try:
-            client.raise_clause(r.player.id, r.suggested_clause)
+            client.raise_clause(r.player.id, r.suggested_clause, max_cost=cost)
         except Exception as exc:  # noqa: BLE001
             set_setting(marker, "failed")
             logger.warning("Auto-cláusula: falló la subida de %s (%s)", r.player.id, describe_error(exc))
@@ -314,10 +342,14 @@ def auto_raise_clauses(client: BiwengerClient, catalog: dict[int, Player], team)
                 f"No lo reintentaré solo; súbela tú desde /mercado si quieres."
             )
             continue
-        set_setting(marker, "done")
+        set_setting(marker, "simulated" if settings.dry_run else "done")
         available -= cost
+        if settings.dry_run:
+            messages.append(f"🧪 MODO PRUEBA: subiría la cláusula de {r.player.name} a "
+                            f"{_fmt(r.suggested_clause)}€ por {_fmt(cost)}€, pero no he tocado nada.")
+            continue
         messages.append(
             f"🛡️ He subido la cláusula de {r.player.name} a {_fmt(r.suggested_clause)}€ "
-            f"(estaba baja y podían robártelo)."
+            f"por {_fmt(cost)}€ (estaba baja y podían robártelo)."
         )
     return messages

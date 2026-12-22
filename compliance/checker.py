@@ -6,12 +6,16 @@ SOLO lectura y SOLO informa: nunca actúa sobre la liga.
 
 Reglas que comprueba:
 - Cláusula por debajo del mínimo del reglamento (por tramos de valor). Fiable.
-- Capitán con valor de mercado por encima del tope. Requiere leer la alineación
-  del rival (best-effort; Biwenger no siempre la expone).
-- Más de N jugadores del mismo club en el once. Requiere leer la alineación.
+- Capitán con valor de mercado por encima del tope.
+- Más de N jugadores del mismo club en el once.
+
+Las dos últimas miran las alineaciones de la última jornada empezada, y solo si el tope no lo
+impone ya Biwenger en los ajustes de la liga: entonces nadie puede pasarse, y un capitán que ha
+subido de precio después saldría como infractor sin serlo.
 """
 from __future__ import annotations
 
+import importlib
 import logging
 
 logger = logging.getLogger(__name__)
@@ -20,8 +24,10 @@ logger = logging.getLogger(__name__)
 def _load_rules():
     """Carga config/league_rules.py si existe. Si no, devuelve None (detector off)."""
     try:
-        from config import league_rules as rules
-    except Exception:  # noqa: BLE001 - fichero ausente = detector apagado
+        rules = importlib.import_module("config.league_rules")
+    except Exception as exc:  # noqa: BLE001
+        if not isinstance(exc, ModuleNotFoundError):  # el fichero está, pero no se puede leer
+            logger.warning("No puedo leer config/league_rules.py (%s); el detector queda apagado.", exc)
         return None
     if not getattr(rules, "RULE_CHECK_ENABLED", False):
         return None
@@ -45,8 +51,8 @@ def required_min_clause(vm: int, tiers) -> int:
     """Cláusula mínima exigida por el reglamento para un valor de mercado dado."""
     for upper, mult in tiers:
         if vm <= upper:
-            return int(round(vm * mult))
-    return int(round(vm * tiers[-1][1]))
+            return round(vm * mult)
+    return round(vm * tiers[-1][1])
 
 
 def check_low_clauses(client, catalog, rules) -> list[str]:
@@ -99,10 +105,19 @@ def check_low_clauses(client, catalog, rules) -> list[str]:
     return [t for _gap, t in found]
 
 
+def _enforced_by_biwenger(client, read, limit: int) -> bool:
+    """¿La propia liga ya impide pasar de `limit`? `read` saca el tope de sus ajustes (0 = no hay)."""
+    try:
+        league_limit = read(client.get_league_rules())
+    except Exception:  # noqa: BLE001 - si no se sabe, se comprueba
+        return False
+    return 0 < league_limit <= limit
+
+
 def check_expensive_captains(client, catalog, rules) -> list[str]:
     """Rivales que capitanean a un jugador por encima del tope de valor."""
     cap_max = getattr(rules, "CAPTAIN_MAX_VALUE", None)
-    if not cap_max:
+    if not cap_max or _enforced_by_biwenger(client, lambda r: r.captain.max_price, cap_max):
         return []
     out: list[str] = []
     for m in client.get_league_managers():
@@ -112,7 +127,7 @@ def check_expensive_captains(client, catalog, rules) -> list[str]:
         cap = catalog.get(int(lu["captain_id"]))
         if cap and cap.price > cap_max:
             out.append(
-                f"{m['name']}: capitán {cap.name} vale {_fmt(cap.price)}€ "
+                f"{m['name']}: capitán {cap.name}, que vale ahora {_fmt(cap.price)}€ "
                 f"(tope {_fmt(cap_max)}€)"
             )
     return out
@@ -121,7 +136,7 @@ def check_expensive_captains(client, catalog, rules) -> list[str]:
 def check_club_limit(client, catalog, rules) -> list[str]:
     """Rivales que alinean más de N jugadores del mismo club en el once."""
     max_per_club = getattr(rules, "MAX_PLAYERS_PER_CLUB", None)
-    if not max_per_club:
+    if not max_per_club or _enforced_by_biwenger(client, lambda r: r.max_per_club, max_per_club):
         return []
     names = _team_names(catalog)
     out: list[str] = []
@@ -164,7 +179,7 @@ def compute_punishment(scores: dict, fines_by_position: dict) -> list[tuple]:
         by_points[pts].append(name)
 
     out: list[tuple] = []
-    for pts, names in by_points.items():
+    for names in by_points.values():
         occupied = [position[nm] for nm in names]
         fines = [fines_by_position[p] for p in occupied if p in fines_by_position]
         if fines:
@@ -176,8 +191,8 @@ def compute_punishment(scores: dict, fines_by_position: dict) -> list[tuple]:
 
 
 def punishment_report(client, catalog) -> str | None:
-    """Aviso ORIENTATIVO de la zona de castigo de la última jornada (quién pagaría
-    y cuánto). Best-effort: si no se puede reconstruir, devuelve None."""
+    """La zona de castigo de la última jornada completa (quién paga y cuánto), con los puntos
+    oficiales. None si está apagada o si Biwenger aún no los ha repartido."""
     rules = _load_rules()
     if rules is None or not getattr(rules, "PUNISHMENT_ENABLED", False):
         return None
@@ -199,12 +214,12 @@ def punishment_report(client, catalog) -> str | None:
     try:
         scores = client.get_round_manager_scores(round_id)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Zona de castigo no reconstruible: %s", exc)
+        logger.warning("Zona de castigo sin puntos: %s", exc)
         return None
     penalties = compute_punishment(scores, fines)
     if not penalties:
         return None
-    lines = ["💸 Zona de castigo de la jornada (orientativo, confírmalo en la app):"]
+    lines = [f"💸 Zona de castigo de la jornada {round_no or ''}".rstrip() + ":"]
     for name, fine in penalties:
         lines.append(f"  • {name} paga {fine:g}€")
     return "\n".join(lines)

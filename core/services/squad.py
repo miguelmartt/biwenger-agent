@@ -39,7 +39,7 @@ def enriched_squad(client: BiwengerClient, catalog: dict[int, Player] | None = N
 def free_market_players(client: BiwengerClient, catalog: dict[int, Player] | None = None) -> list[Player]:
     catalog = catalog if catalog is not None else client.get_all_players()
     # Regla: solo mercado libre, nunca jugadores que venden compañeros de liga.
-    free_ids = [l.player_id for l in free_market_only(client.get_market())]
+    free_ids = [listing.player_id for listing in free_market_only(client.get_market())]
     return _enrich(client, free_ids, catalog)
 
 

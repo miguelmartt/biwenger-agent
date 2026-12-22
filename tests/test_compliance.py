@@ -11,6 +11,7 @@ from compliance.checker import (
     required_min_clause,
 )
 from core.models import Player, Position
+from core.rules import LeagueRules, SpecialRole
 
 RULES = SimpleNamespace(
     RULE_CHECK_ENABLED=True,
@@ -58,6 +59,11 @@ class _Client:
 
     def get_manager_lineup(self, user_id):
         return self._lineups.get(user_id)
+
+    def get_league_rules(self):
+        return self.league_rules
+
+    league_rules = LeagueRules(known=True)
 
 
 def test_low_clause_flagged_and_ok_ignored():
@@ -109,6 +115,17 @@ def test_expensive_captain_flagged():
     assert len(out) == 1 and "Estrella" in out[0] and "Pepe" in out[0]
 
 
+def test_limits_that_biwenger_already_enforces_are_not_reported():
+    # Si el tope está en los ajustes de la liga nadie puede saltárselo: que hoy valga más es que ha
+    # subido de precio después de alinearlo.
+    catalog = {i: _p(i, f"J{i}", 9_000_000, team_id=100) for i in range(1, 5)}
+    lineups = {10: {"player_ids": [1, 2, 3, 4], "captain_id": 1, "formation": "x"}}
+    client = _Client([{"id": 10, "name": "Pepe"}], lineups=lineups)
+    client.league_rules = LeagueRules(known=True, captain=SpecialRole(True, max_price=7_000_000), max_per_club=3)
+    assert check_expensive_captains(client, catalog, RULES) == []
+    assert check_club_limit(client, catalog, RULES) == []
+
+
 def test_club_limit_flagged():
     # 4 jugadores del club 100 en el once -> supera el máximo de 3.
     catalog = {i: _p(i, f"J{i}", 1_000_000, team_id=100) for i in range(1, 5)}
@@ -148,11 +165,17 @@ def test_punishment_tie_splits_fines():
     assert "D" not in out and "E" not in out
 
 
-if __name__ == "__main__":
-    test_required_min_clause_tiers()
-    test_low_clause_flagged_and_ok_ignored()
-    test_low_clause_skipped_before_active_round()
-    test_expensive_captain_flagged()
-    test_club_limit_flagged()
-    test_club_limit_ok_when_within()
-    print("OK: detector de infracciones correcto")
+def test_punishment_report_uses_the_official_points(monkeypatch):
+    from compliance import checker
+    from demo.api import demo_client
+
+    client = demo_client()
+    rules = SimpleNamespace(PUNISHMENT_ENABLED=True, PUNISHMENT_BY_POSITION={7: 1, 8: 2})
+    monkeypatch.setattr(checker, "_load_rules", lambda: rules)
+    table = client.get_round_table(client.get_recent_round_id())
+    text = checker.punishment_report(client, client.get_all_players())
+    assert text.splitlines() == ["💸 Zona de castigo de la jornada 16:",
+                                 f"  • {table[-1].name} paga 2€", f"  • {table[-2].name} paga 1€"]
+    # Mientras Biwenger no reparta los puntos no se señala a nadie.
+    client.get_round_manager_scores = lambda round_id: {}
+    assert checker.punishment_report(client, client.get_all_players()) is None

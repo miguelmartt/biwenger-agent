@@ -15,6 +15,7 @@ from bot.telegram_bot import Html, grid
 from config.settings import settings
 from core import services
 from core.client import BiwengerClient
+from core.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -153,8 +154,8 @@ def _cmd_sell(client: BiwengerClient):
     return services.sell_timing_message(client)
 
 
-def _cmd_daily_digest(client: BiwengerClient):
-    text = services.daily_digest(client, consume=False)
+def _cmd_daily_digest(_: BiwengerClient):
+    text = services.daily_digest()
     return (text or "📋 Sin novedades hoy: ni movimientos de rivales ni infracciones detectadas."), None
 
 
@@ -171,7 +172,7 @@ def _cmd_auto(_: BiwengerClient):
     text = (
         "⚙️ Automatizaciones (tú controlas qué se activa):\n"
         f"  ⚽ Alineación automática: {'✅ ON' if lineup_on else '⚪ OFF'} "
-        "(pone tu once óptimo solo cada jornada, riesgo cero)\n"
+        "(pone tu once óptimo antes de cada jornada; lo puedes cambiar hasta el cierre)\n"
         f"  🛡️ Subir cláusula automática: {'✅ ON' if clause_on else '⚪ OFF'} "
         "(blinda tus cracks vulnerables; gasta saldo)"
     )
@@ -187,14 +188,15 @@ def _cmd_auto(_: BiwengerClient):
 def _cmd_targets(client: BiwengerClient):
     from data.db import list_snipe_targets
 
-    targets = [t for t in list_snipe_targets() if t.status in ("pending", "done")]
+    targets = [t for t in list_snipe_targets() if t.status in ("pending", "done", "simulated")]
     if not targets:
         return "🎯 No tienes objetivos de auto-puja ahora mismo.", None
     lines = ["🎯 Tus objetivos de auto-puja:"]
-    estado = {"pending": "⏳ esperando el cierre", "done": "✅ pujado"}
+    estado = {"pending": "⏳ esperando el cierre", "done": "✅ pujado", "simulated": "🧪 simulado, sin pujar"}
     buttons: list[Button] = []
     for t in targets:
-        lines.append(f"  {t.player_name} — hasta {int(t.max_bid):,}€ ({estado.get(t.status, t.status)})".replace(",", "."))
+        amount = f"{int(t.max_bid):,}".replace(",", ".")
+        lines.append(f"  {t.player_name} — hasta {amount}€ ({estado.get(t.status, t.status)})")
         if t.status == "pending":
             buttons.append((f"❌ Quitar {t.player_name}", f"unsnipe:{t.player_id}"))
     return "\n".join(lines), (buttons or None)
@@ -234,7 +236,7 @@ def with_nav(command: str, buttons) -> Rows | None:
     rows: Rows = []
     if buttons:
         rows = buttons if isinstance(buttons[0], list) else grid(list(buttons), 1)
-    return rows + [nav(command)]
+    return [*rows, nav(command)]
 
 
 def handle_command(text: str, client: BiwengerClient):
@@ -259,6 +261,6 @@ def handle_command(text: str, client: BiwengerClient):
         return "No conozco ese comando. Escribe /menu o /help.", None
     try:
         return handler(client)
-    except Exception as exc:  # noqa: BLE001 - un fallo no debe tumbar el bot
+    except Exception as exc:
         logger.exception("Error ejecutando %s", cmd)
-        return f"Ups, algo ha fallado ejecutando {cmd}: {exc}", None
+        return f"Ups, algo ha fallado ejecutando {cmd}: {redact(str(exc)) or type(exc).__name__}", None
