@@ -11,11 +11,11 @@ from __future__ import annotations
 import logging
 import os
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import cast
 
-from sqlalchemy import DateTime, Float, Integer, String, create_engine, inspect, text, update
-from sqlalchemy import Boolean
-from sqlalchemy.engine import make_url
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, create_engine, inspect, text, update
+from sqlalchemy.engine import CursorResult, Result, make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 def _utcnow() -> datetime:
     """Ahora en UTC, sin zona (como el resto de fechas guardadas)."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class Base(DeclarativeBase):
@@ -34,6 +34,7 @@ class Base(DeclarativeBase):
 
 
 class PlayerSnapshot(Base):
+    """Precio y puntos de un jugador, uno por día: el histórico largo que Biwenger no da."""
     __tablename__ = "player_snapshots"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -42,7 +43,7 @@ class PlayerSnapshot(Base):
     price: Mapped[int] = mapped_column(Integer)
     price_trend_pct: Mapped[float] = mapped_column(Float)
     points: Mapped[float] = mapped_column(Float, default=0.0)
-    captured_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
 
 
 class BidLog(Base):
@@ -52,7 +53,7 @@ class BidLog(Base):
     player_id: Mapped[str] = mapped_column(String, index=True)
     amount: Mapped[int] = mapped_column(Integer)
     dry_run: Mapped[bool] = mapped_column(default=True)
-    placed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    placed_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     result: Mapped[str] = mapped_column(String, default="pending")  # pending|won|lost
 
 
@@ -63,7 +64,7 @@ class PlayerStatusRow(Base):
     player_id: Mapped[str] = mapped_column(String, primary_key=True)
     name: Mapped[str] = mapped_column(String)
     status: Mapped[str] = mapped_column(String, default="ok")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
 class SeenLiveEvent(Base):
@@ -71,7 +72,7 @@ class SeenLiveEvent(Base):
     __tablename__ = "seen_live_events"
 
     key: Mapped[str] = mapped_column(String, primary_key=True)  # round:player:type:minute
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
 class QuinielaPrediction(Base):
@@ -118,17 +119,27 @@ class SeenBargain(Base):
     __tablename__ = "seen_bargains"
 
     player_id: Mapped[str] = mapped_column(String, primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+# Un chollo ya avisado se puede volver a avisar pasado este tiempo (si vuelve a salir al mercado).
+BARGAIN_MEMORY = timedelta(days=7)
 
 
 def filter_new_bargains(player_ids):
-    """De una lista de ids de chollo, devuelve los NUEVOS (no avisados) y los marca."""
+    """De una lista de ids de chollo, devuelve los que no se han avisado en la última semana y los
+    marca."""
     new = []
     with get_session() as s:
         for pid in player_ids:
-            if s.get(SeenBargain, str(pid)) is None:
-                s.add(SeenBargain(player_id=str(pid)))
-                new.append(pid)
+            row = s.get(SeenBargain, str(pid))
+            if row is None:
+                s.add(SeenBargain(player_id=str(pid), created_at=_utcnow()))
+            elif row.created_at < _utcnow() - BARGAIN_MEMORY:
+                row.created_at = _utcnow()
+            else:
+                continue
+            new.append(pid)
         s.commit()
     return new
 
@@ -140,7 +151,7 @@ class SeenSellAlert(Base):
     __tablename__ = "seen_sell_alerts"
 
     player_id: Mapped[str] = mapped_column(String, primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
 def filter_new_sell_alerts(current_ids):
@@ -171,9 +182,10 @@ class SnipeTarget(Base):
     player_id: Mapped[str] = mapped_column(String, primary_key=True)
     player_name: Mapped[str] = mapped_column(String)
     max_bid: Mapped[int] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String, default="pending")  # pending|done|error|cancelled|expired
+    # pending | done | simulated (con DRY_RUN) | error | cancelled | expired
+    status: Mapped[str] = mapped_column(String, default="pending")
     result: Mapped[str] = mapped_column(String, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     listing_until: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
@@ -244,6 +256,7 @@ class PendingAction(Base):
     owner_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # dueño, si es una cláusula
     ref_price: Mapped[int | None] = mapped_column(Integer, nullable=True)  # precio o cláusula que viste
     ref_until: Mapped[int | None] = mapped_column(Integer, nullable=True)  # cierre del anuncio (pujas)
+    cost: Mapped[int | None] = mapped_column(Integer, nullable=True)       # lo que cuesta subir la cláusula
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     used: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -261,6 +274,11 @@ def create_pending_actions(specs: list[dict]) -> tuple[str, list[str]]:
             ids.append(action_id)
         s.commit()
     return batch, ids
+
+
+def _affected(result: Result) -> int:
+    """Cuántas filas ha cambiado un UPDATE."""
+    return cast(CursorResult, result).rowcount
 
 
 def _expired(action: PendingAction) -> bool:
@@ -289,12 +307,12 @@ def claim_pending_action(action_id: str) -> tuple[str, PendingAction | None]:
         row = s.get(PendingAction, str(action_id))
         if row is None:
             return "missing", None
-        claimed = s.execute(
+        claimed = _affected(s.execute(
             update(PendingAction)
             .where(PendingAction.id == row.id, PendingAction.used.is_(False))
             .values(used=True)
             .execution_options(synchronize_session=False)
-        ).rowcount
+        ))
         if claimed != 1:
             s.rollback()
             return "used", None
@@ -311,79 +329,109 @@ def claim_pending_action(action_id: str) -> tuple[str, PendingAction | None]:
 def cancel_pending_batch(batch: str) -> int:
     """Invalida las acciones de un mensaje (botón Cancelar). Devuelve cuántas seguían vivas."""
     with get_session() as s:
-        n = s.execute(
+        n = _affected(s.execute(
             update(PendingAction)
             .where(PendingAction.batch == str(batch), PendingAction.used.is_(False))
             .values(used=True)
             .execution_options(synchronize_session=False)
-        ).rowcount
+        ))
         s.commit()
     return n
 
 
+# La fórmula del predictor con la que se hizo cada predicción. Solo se comparan y se aprende de las
+# hechas con la actual (la 1 es la de la versión 1.0, que no se apuntaba: `model` vacío).
+PREDICTION_MODEL = 2
+
+
 class PredictionLog(Base):
-    """Predicción de puntos de un jugador en una jornada, con los ingredientes
-    para recalcularla con otros parámetros. Tras la jornada se rellena `actual`,
-    y con eso el bot se auto-calibra (aprende de sus aciertos)."""
+    """Predicción de puntos de un jugador en una jornada, con los ingredientes para recalcularla con
+    otros parámetros. Cuando la jornada termina se rellena `actual` (0 si no jugó), y con eso el bot
+    mide cuánto acierta y se calibra."""
     __tablename__ = "prediction_log"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     round_id: Mapped[str] = mapped_column(String, index=True)
     player_id: Mapped[str] = mapped_column(String)
-    base: Mapped[float] = mapped_column(Float)                 # forma/baseline (sin fixture ni titularidad)
+    base: Mapped[float] = mapped_column(Float)                 # puntos por partido que juegue
     difficulty: Mapped[float | None] = mapped_column(Float, nullable=True)
-    starter_rate: Mapped[float] = mapped_column(Float, default=1.0)
+    starter_rate: Mapped[float] = mapped_column(Float, default=1.0)  # solo la usaba la versión 1.0
     predicted: Mapped[float] = mapped_column(Float)
     actual: Mapped[float | None] = mapped_column(Float, nullable=True)
+    chance: Mapped[float | None] = mapped_column(Float, nullable=True)      # probabilidad de jugar
+    reference: Mapped[float | None] = mapped_column(Float, nullable=True)   # su media de la temporada
+    model: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 1 cuando ya no hay nada que mirar: tiene sus puntos o su equipo no jugó esa jornada.
+    settled: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 def save_predictions(round_id, rows) -> int:
-    """Guarda predicciones de una jornada (idempotente: no duplica por jugador)."""
+    """Guarda las predicciones de una jornada, o las actualiza si ya estaban y aún no se ha jugado.
+    Devuelve cuántas ha guardado."""
     n = 0
     with get_session() as s:
-        existing = {
-            r.player_id for r in s.query(PredictionLog).filter_by(round_id=str(round_id)).all()
-        }
+        existing = {r.player_id: r for r in s.query(PredictionLog).filter_by(round_id=str(round_id))}
         for r in rows:
-            if str(r["player_id"]) in existing:
+            row = existing.get(str(r["player_id"]))
+            if row is None:
+                row = PredictionLog(round_id=str(round_id), player_id=str(r["player_id"]))
+                s.add(row)
+            elif row.actual is not None or row.settled:
                 continue
-            s.add(PredictionLog(
-                round_id=str(round_id), player_id=str(r["player_id"]),
-                base=float(r["base"]), difficulty=r["difficulty"],
-                starter_rate=float(r["starter_rate"]), predicted=float(r["predicted"]),
-            ))
+            row.base, row.difficulty = float(r["base"]), r["difficulty"]
+            row.chance, row.reference = float(r["chance"]), r.get("reference")
+            row.predicted, row.model = float(r["predicted"]), PREDICTION_MODEL
             n += 1
         s.commit()
     return n
 
 
+def pending_actuals() -> dict[int, set[int]]:
+    """Las predicciones que esperan sus puntos reales: {jugador: {jornadas}}."""
+    waiting: dict[int, set[int]] = {}
+    with get_session() as s:
+        for row in s.query(PredictionLog).filter_by(actual=None, settled=None, model=PREDICTION_MODEL):
+            waiting.setdefault(int(row.player_id), set()).add(int(row.round_id))
+    return waiting
+
+
 def record_actuals(round_id, points_map) -> int:
-    """Rellena los puntos reales de una jornada en las predicciones guardadas."""
+    """Rellena los puntos reales de una jornada: 0 si no jugó, None si su equipo no jugó esa jornada
+    (no hay nada que comparar). Devuelve cuántas predicciones tienen ya sus puntos."""
     n = 0
     with get_session() as s:
-        rows = s.query(PredictionLog).filter_by(round_id=str(round_id), actual=None).all()
-        for r in rows:
-            pts = points_map.get(int(r.player_id))
-            if pts is not None:
-                r.actual = float(pts)
+        for row in s.query(PredictionLog).filter_by(round_id=str(round_id), actual=None):
+            if int(row.player_id) not in points_map:
+                continue
+            points = points_map[int(row.player_id)]
+            row.settled = 1
+            if points is not None:
+                row.actual = float(points)
                 n += 1
         s.commit()
     return n
 
 
-def get_training_data():
-    """Devuelve (base, difficulty, starter_rate, predicted, actual) de todo lo ya jugado."""
+def get_training_data() -> list[PredictionLog]:
+    """Las predicciones de la fórmula actual que ya tienen sus puntos, de la más antigua a la última."""
     with get_session() as s:
-        rows = s.query(PredictionLog).filter(PredictionLog.actual.isnot(None)).all()
-        return [(r.base, r.difficulty, r.starter_rate, r.predicted, r.actual) for r in rows]
+        return s.query(PredictionLog).filter(
+            PredictionLog.actual.isnot(None), PredictionLog.model == PREDICTION_MODEL,
+        ).order_by(PredictionLog.id).all()
+
+
+def round_predictions(round_id) -> dict[int, float]:
+    """{jugador: puntos esperados} de lo que se predijo para una jornada."""
+    with get_session() as s:
+        return {int(r.player_id): r.predicted for r in s.query(PredictionLog).filter_by(
+            round_id=str(round_id), model=PREDICTION_MODEL)}
 
 
 def save_quiniela(round_id, predictions) -> None:
-    """Guarda (sustituyendo) los pronósticos de una jornada. `predictions` es una
-    lista de (home, away, pick)."""
+    """Guarda los pronósticos (home, away, pick) de una jornada, sustituyendo los de esos partidos."""
     with get_session() as s:
-        s.query(QuinielaPrediction).filter_by(round_id=str(round_id)).delete()
         for home, away, pick in predictions:
+            s.query(QuinielaPrediction).filter_by(round_id=str(round_id), home=home, away=away).delete()
             s.add(QuinielaPrediction(round_id=str(round_id), home=home, away=away, pick=pick))
         s.commit()
 
@@ -445,15 +493,15 @@ class PendingRivalMove(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     text: Mapped[str] = mapped_column(String)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
-def add_pending_rival_moves(texts) -> int:
+def add_pending_rival_moves(texts: list[str]) -> int:
     with get_session() as s:
         for t in texts:
             s.add(PendingRivalMove(text=t))
         s.commit()
-    return len(list(texts))
+    return len(texts)
 
 
 def get_pending_rival_moves() -> list[str]:
@@ -505,6 +553,8 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, future=True)
 # así que en una BD anterior se añaden con ALTER TABLE (nombres fijos de aquí, nada de fuera).
 _ADDED_COLUMNS = {
     "snipe_targets": {"listing_until": "INTEGER"},
+    "pending_actions": {"cost": "INTEGER"},
+    "prediction_log": {"chance": "FLOAT", "reference": "FLOAT", "model": "INTEGER", "settled": "INTEGER"},
 }
 
 
@@ -523,10 +573,11 @@ def _add_missing_columns() -> None:
 
 def _restrict_db_file() -> None:
     """El archivo SQLite guarda el token de Biwenger: que solo lo lea y escriba su dueño (0600)."""
-    if not settings.database_url.startswith("sqlite") or _is_sqlite_memory(settings.database_url):
+    path = make_url(settings.database_url).database
+    if not settings.database_url.startswith("sqlite") or _is_sqlite_memory(settings.database_url) or not path:
         return
     try:
-        os.chmod(make_url(settings.database_url).database, 0o600)
+        os.chmod(path, 0o600)
     except OSError as exc:
         logger.warning("No he podido restringir los permisos de la BD (%s)", type(exc).__name__)
 
@@ -542,7 +593,7 @@ def get_session() -> Session:
 
 
 # Estados de Biwenger que consideramos "malos" (avisan de que el jugador no rinde).
-BAD_STATUSES = {"injured", "sanctioned", "doubt", "suspended"}
+BAD_STATUSES = {"injured", "sanctioned", "doubt", "suspended", "discarded"}
 
 
 def detect_status_changes(players):
@@ -565,30 +616,26 @@ def detect_status_changes(players):
                     changes.append((p, row.status, new_status))
                 row.status = new_status
                 row.name = p.name
-                row.updated_at = datetime.utcnow()
+                row.updated_at = _utcnow()
         s.commit()
     return changes
 
 
 def save_player_snapshots(players) -> int:
-    """Guarda un snapshot (precio/tendencia/puntos) de una lista de Player.
-
-    Se llama periódicamente para construir el histórico que Biwenger no expone.
-    Devuelve cuántas filas insertó.
-    """
-    rows = [
-        PlayerSnapshot(
-            player_id=str(p.id),
-            name=p.name,
-            price=p.price,
-            price_trend_pct=p.price_trend_pct,
-            points=float(sum(p.fitness)) if p.fitness else 0.0,
-        )
-        for p in players
-    ]
-    if not rows:
-        return 0
+    """Guarda el precio y los puntos de hoy de una lista de Player. Se llama cada media hora: la
+    primera vez del día crea la fila y las demás la actualizan. Devuelve cuántas filas creó."""
+    now = _utcnow()
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    current = {str(p.id): p for p in players}
     with get_session() as s:
-        s.add_all(rows)
+        saved = {row.player_id: row for row in s.query(PlayerSnapshot).filter(
+            PlayerSnapshot.captured_at >= today, PlayerSnapshot.player_id.in_(list(current)))}
+        for player_id, p in current.items():
+            row = saved.get(player_id)
+            if row is None:
+                row = PlayerSnapshot(player_id=player_id)
+                s.add(row)
+            row.name, row.price, row.price_trend_pct = p.name, p.price, p.price_trend_pct
+            row.points, row.captured_at = float(p.season_points or sum(p.fitness)), now
         s.commit()
-    return len(rows)
+    return len(current) - len(saved)
