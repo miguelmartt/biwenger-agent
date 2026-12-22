@@ -48,6 +48,14 @@ def test_once_the_round_has_started_the_lineup_is_for_the_next_one():
         assert "⏰ Primer partido" in text and "⚪" not in text.split("🪑")[0]
 
 
+def test_between_two_rounds_the_coming_one_is_shown():
+    api = DemoApi()
+    api.between_rounds = True  # Biwenger ya ha quitado la que acabó y aún no ha activado la otra
+    client = demo_client(api)
+    for text in (views.round_view(client), views.daily_report(client)):
+        assert f"📅 <b>Jornada {api.active['number']}</b> empieza mañana" in text
+
+
 def test_when_a_round_is_over_the_next_one_is_announced():
     api = DemoApi(now=time.time() - 3 * DAY)
     client = demo_client(api)

@@ -31,9 +31,11 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
 
 
-@pytest.mark.parametrize("played", [1, 16])
-def test_every_command_answers(no_network, played):
-    client = demo_client(DemoApi(played=played))
+@pytest.mark.parametrize("played, between_rounds", [(1, False), (16, False), (16, True)])
+def test_every_command_answers(no_network, played, between_rounds):
+    api = DemoApi(played=played)
+    api.between_rounds = between_rounds
+    client = demo_client(api)
     for command in HANDLERS:
         text, _ = handle_command(command, client)
         assert text and "ha fallado" not in text and "None" not in text, f"{command}: {text}"

@@ -124,6 +124,18 @@ def test_once_a_round_has_started_the_coming_one_is_the_next():
     assert len(asked) == 2                                       # y se pide una sola vez
 
 
+def test_between_two_rounds_the_active_one_is_the_next():
+    # Al acabar una jornada, Biwenger se queda sin ninguna activa hasta que activa la siguiente.
+    start = time.time() + 3600
+    client, asked = _season(_round(4915, "Jornada 17", start - 4 * 86_400), _round(4916, "Jornada 18", start))
+    data = client._competition_cache[1]
+    data["activeEvents"], data["season"]["rounds"][1]["status"] = [], "finished"
+    assert client.get_active_round()["id"] == client.get_lineup_round()["id"] == client.get_active_round_id() == 4916
+    assert client.get_all_players()[7].fixture_difficulty == 16
+    assert not client.has_live_games(int(start) - 60) and client.has_live_games(int(start) + 60)
+    assert [url.rsplit("/", 1)[1] for url in asked] == ["4915"]  # solo la que la trae detrás, y una vez
+
+
 def test_there_may_be_no_coming_round():
     client, _ = _season(_round(4936, "Jornada 38", time.time() - 3600))
     assert client.get_coming_round() is None and client.get_next_fixtures() == {}

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-22
+
+### Fixed
+- **As soon as a gameweek is over, the bot knows which one comes next.** Biwenger leaves none active until
+  it activates the next one, and meanwhile `/jornada` and the daily report said there was no gameweek in
+  sight. The predictions and the automatic line-up no longer depend on when Biwenger does it either.
+- While Biwenger refuses requests, the log keeps one line instead of an error trace for every job.
+
 ## [1.1.1] - 2026-12-22
 
 Biwenger limits how many requests an account can make, and past that it refuses them for hours. The
@@ -184,7 +192,8 @@ First public release (MIT, README in English and Spanish).
 - A points predictor that calibrates itself.
 - Daily summary and a detector of league-rule infractions (added on 2026-08-15).
 
-[Unreleased]: https://github.com/miguelmartt/biwenger-agent/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/miguelmartt/biwenger-agent/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/miguelmartt/biwenger-agent/releases/tag/v1.1.2
 [1.1.1]: https://github.com/miguelmartt/biwenger-agent/releases/tag/v1.1.1
 [1.1.0]: https://github.com/miguelmartt/biwenger-agent/releases/tag/v1.1.0
 [1.0.0]: https://github.com/miguelmartt/biwenger-agent/releases/tag/v1.0.0

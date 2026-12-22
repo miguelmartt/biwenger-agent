@@ -121,10 +121,14 @@ class CompetitionApi(BiwengerSession):
     # ------------------------------------------------------------------ #
     # OJO: rounds/league NO sirve para saber qué jornada toca: entre jornadas apunta a la ya
     # terminada y a veces a una «Jornada N (aplazada)». La fiable es activeEvents.
-    def get_active_round(self) -> dict | None:
-        """La jornada de LaLiga que se está jugando o la siguiente: {id, name, status, games}."""
+    def _active_event(self) -> dict | None:
+        """La jornada que Biwenger da por activa. Al acabar una no da ninguna, hasta que activa la otra."""
         events = self._competition_data().get("activeEvents") or []
         return next((e for e in events if e.get("type") == "round"), None)
+
+    def get_active_round(self) -> dict | None:
+        """La jornada de LaLiga que se está jugando o, entre dos, la que viene: {id, name, games}."""
+        return self._active_event() or next(iter(self._following_rounds(None, True, 1)), None)
 
     def get_active_round_id(self) -> int | None:
         active = self.get_active_round()
@@ -186,7 +190,7 @@ class CompetitionApi(BiwengerSession):
         Las reglas de la liga hablan de números de jornada, no de ids (4909…)."""
         if not round_id:
             return 0
-        rounds = [*self._season_rounds(), self.get_active_round() or {}]
+        rounds = [*self._season_rounds(), self._active_event() or {}]
         return next((_round_number(r.get("name")) for r in rounds if ref_id(r) == int(round_id)), 0)
 
     # ------------------------------------------------------------------ #
@@ -195,7 +199,7 @@ class CompetitionApi(BiwengerSession):
     def _upcoming_rounds(self, weeks: int) -> list[dict]:
         """La jornada activa y las que le siguen, con sus partidos y su dificultad, hasta juntar
         `weeks` enteras sin empezar."""
-        active = self.get_active_round()
+        active = self._active_event()
         started = first_kickoff(active) <= time.time()  # a unos equipos ya no les cuenta: hace falta otra
         whole = len((active or {}).get("games") or []) >= WHOLE_ROUND
         missing = weeks if started or not whole else weeks - 1
