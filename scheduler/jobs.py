@@ -64,20 +64,13 @@ def job_sync_state() -> None:
         send_message("\n".join(lines))
 
     # Alerta proactiva: chollos excepcionales NUEVOS en el mercado libre (con dedup).
-    text, buttons = services.bargain_alerts(client, catalog)
+    text, buttons = services.bargain_alerts(market)
     if text:
         send_message(text, buttons)
 
     # Auto-cláusula (si está activada): blinda cracks vulnerables.
     for message in services.auto_raise_clauses(client, catalog, team):
         send_message(message)
-
-    # Espía de rivales: detecta y ACUMULA los movimientos (no los envía). Se mandan
-    # juntos en el resumen diario de las 15:00, para no gotear un mensaje por cada uno.
-    try:
-        services.collect_rival_moves(client, catalog)
-    except Exception as exc:  # noqa: BLE001 - no dejes que tumbe el snapshot
-        logger.warning("job_sync_state: espía de rivales no concluyente (%s)", describe_error(exc))
 
     # Las ventas urgentes ya no llegan sueltas: van en el parte diario (menos mensajes).
 
@@ -129,9 +122,9 @@ def job_learning() -> None:
 
 
 def job_daily_analysis() -> None:
-    """Recalcula en segundo plano la caché del resumen diario (infracciones del
-    reglamento + zona de castigo). Es la parte pesada; corre cada pocas horas para
-    que el botón /resumendiario responda al instante leyendo la caché."""
+    """Recalcula en segundo plano lo del resumen diario (movimientos de rivales, infracciones del
+    reglamento y zona de castigo). Es la parte pesada, una petición por rival; corre cada pocas horas
+    para que el botón /resumendiario responda al instante leyendo la caché."""
     try:
         services.refresh_daily_analysis(client)
     except Exception as exc:  # noqa: BLE001
@@ -145,11 +138,11 @@ def job_rival_digest() -> None:
 
     try:
         services.refresh_daily_analysis(client)  # datos frescos justo antes de enviar
-        digest = services.daily_digest()
-        if digest and send_message(digest):
-            clear_pending_rival_moves()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("job_rival_digest: resumen diario no concluyente (%s)", describe_error(exc))
+    except Exception as exc:  # noqa: BLE001 - se manda con lo último que se sabía
+        logger.warning("job_rival_digest: sin datos frescos (%s)", describe_error(exc))
+    digest = services.daily_digest()
+    if digest and send_message(digest):
+        clear_pending_rival_moves()
 
 
 def job_token_health() -> None:
@@ -163,8 +156,7 @@ def job_live_tracking() -> None:
     solo hace algo si hay algún partido en curso (si no, sale sin gastar nada)."""
     if not client.has_live_games(int(time.time())):
         return
-    team = client.get_my_team()
-    for message in live_updates(client, team.player_ids):
+    for message in live_updates(client, client.get_my_player_ids()):
         send_message(message)
 
 
@@ -225,9 +217,9 @@ def build_scheduler() -> BlockingScheduler:
     # Espía de rivales: UN único resumen diario a las 15:00 con todos los
     # movimientos del día juntos (en vez de un mensaje por cada fichaje/venta).
     scheduler.add_job(job_rival_digest, CronTrigger(hour=15), id="rival_digest")
-    # Análisis pesado (infracciones + zona de castigo) en segundo plano cada 3h,
-    # para que /resumendiario responda al instante desde la caché.
-    scheduler.add_job(job_daily_analysis, CronTrigger(hour="*/3"), id="daily_analysis")
+    # Análisis pesado (rivales, infracciones y zona de castigo) en segundo plano cada 3h, para que
+    # /resumendiario responda al instante desde la caché. A las 15:00 ya lo hace el resumen.
+    scheduler.add_job(job_daily_analysis, CronTrigger(hour="0,3,6,9,12,18,21"), id="daily_analysis")
     # Y una ejecución inicial poco después de arrancar, para poblar la caché ya.
     scheduler.add_job(job_daily_analysis, "date",
                       run_date=datetime.now(TZ) + timedelta(seconds=20), id="daily_analysis_boot")

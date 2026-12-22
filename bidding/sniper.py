@@ -42,7 +42,10 @@ def process_snipes(client: BiwengerClient) -> list[str]:
 
     Devuelve los mensajes a enviar por Telegram (vacío si no hay nada que hacer).
     """
-    targets = active_snipe_targets()
+    # Hasta que falta poco para el cierre no hay nada que mirar, y Biwenger cuenta las peticiones: leer el
+    # mercado cada minuto durante horas las agotaría antes de pujar.
+    soon = time.time() + SNIPE_WINDOW_SECONDS
+    targets = [t for t in active_snipe_targets() if t.listing_until is None or t.listing_until <= soon]
     if not targets:
         return []
 
@@ -79,10 +82,6 @@ def process_snipes(client: BiwengerClient) -> list[str]:
             messages.append(f"🎯 La auto-puja por {name} ha caducado: ha vuelto a salir en otro mercado "
                             f"y solo pujo en el que la marcaste. Márcala otra vez si aún lo quieres.")
             continue
-        seconds_left = listing.until.timestamp() - now
-        if seconds_left > SNIPE_WINDOW_SECONDS:
-            continue  # todavía no es el momento
-
         if amount < listing.price:
             mark_snipe(pid, "error", f"mínimo {listing.price} por encima del tope")
             messages.append(f"⚠️ No pujo por {name}: el mínimo del mercado ({_fmt(listing.price)}€) "

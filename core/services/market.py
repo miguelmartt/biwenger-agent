@@ -15,7 +15,6 @@ from core.services.fixtures import _run_factor, _safe_team_fixtures
 from core.services.lineup import safe_rules
 from core.services.rivals import MIN_POINTS_TO_PROTECT
 from core.services.squad import _attach_price_history, _enrich, _fmt, free_market_players
-from core.session import rate_limited
 from economy.analyzer import BARGAIN_MIN_POINTS, ClauseRisk, ClauseTarget, build_report
 from economy.trends import analyze_trend
 from lineup.predictor import predict
@@ -52,15 +51,13 @@ def clause_opportunities(
     now = time.time()
     can_spend = spendable(budget)
     targets: list[ClauseTarget] = []
-    for manager in client.get_league_managers():
-        try:
-            clauses = client.get_manager_clauses(manager["id"])
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("No pude leer la plantilla de %s: %s", manager["name"], describe_error(exc))
-            if rate_limited(exc):
-                break
-            continue
-        for pid, info in clauses.items():
+    try:
+        rivals = client.get_rival_squads()
+    except Exception as exc:  # noqa: BLE001 - el informe sale sin las cláusulas
+        logger.warning("No pude leer las plantillas de los rivales: %s", describe_error(exc))
+        return []
+    for rival in rivals:
+        for pid, info in (rival.players or {}).items():
             clause = info.get("clause")
             if not clause or clause > can_spend:  # solo lo que puedes pagar ya, sin tocar el colchón
                 continue
@@ -75,7 +72,7 @@ def clause_opportunities(
             targets.append(
                 ClauseTarget(
                     player=player, clause=int(clause), expected_points=ep,
-                    owner_name=manager["name"], owner_id=manager["id"],
+                    owner_name=rival.name, owner_id=rival.id,
                 )
             )
     targets.sort(key=lambda t: t.value_ratio, reverse=True)
@@ -139,13 +136,10 @@ ALERT_MIN_EXPECTED = 3.0   # que rinda de verdad, no un suplente barato
 ALERT_MIN_VALUE = 3.0      # puntos por millón
 
 
-def bargain_alerts(client: BiwengerClient, catalog: dict[int, Player] | None = None):
-    """Detecta chollos EXCEPCIONALES nuevos del mercado libre. Devuelve (texto, botones)
-    para avisar al instante, o (None, None) si no hay nada nuevo. Con dedup (no repite)."""
+def bargain_alerts(market: list[Player]):
+    """Detecta chollos EXCEPCIONALES nuevos entre los jugadores del mercado libre. Devuelve (texto,
+    botones) para avisar al instante, o (None, None) si no hay nada nuevo. Con dedup (no repite)."""
     from data.db import filter_new_bargains
-
-    catalog = catalog if catalog is not None else client.get_all_players()
-    market = free_market_players(client, catalog)
 
     strong = []
     for p in market:

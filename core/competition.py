@@ -11,6 +11,9 @@ Tres cosas de la API de Biwenger que explican lo que hay aquí (comprobadas en d
     usan. Los buenos son los del detalle de cada jugador, y los de cada mánager salen de la
     clasificación de `rounds/league/{id}`, que es acumulada. De `rounds/la-liga/{id}` sí valen los
     goles, los resultados y los puntos en otra posición.
+
+Lo de LaLiga (jugadores, jornadas y partidos) se pide sin la cuenta, como hace la web de Biwenger; con ella,
+solo lo de tu liga.
 """
 from __future__ import annotations
 
@@ -31,7 +34,7 @@ from core.parsers import (
     report_points,
 )
 from core.rules import LeagueRules, parse_league_rules
-from core.session import API_BASE, BiwengerSession, rate_limited
+from core.session import API_BASE, PUBLIC_BASE, BiwengerSession, rate_limited
 
 logger = logging.getLogger(__name__)
 
@@ -89,10 +92,10 @@ class CompetitionApi(BiwengerSession):
     def _rules_or_default(self) -> LeagueRules:
         try:
             return self.get_league_rules()
-        except Exception as exc:  # noqa: BLE001 - sin reglas se sigue, con los valores prudentes
-            logger.warning("No pude leer las reglas de la liga (%s); uso las de por defecto.",
-                           type(exc).__name__)
-            return LeagueRules()
+        except Exception as exc:  # noqa: BLE001 - sin poder leerlas, las últimas o los valores prudentes
+            logger.warning("No pude leer las reglas de la liga (%s); uso las %s.", type(exc).__name__,
+                           "últimas que leí" if self._rules_cache else "de por defecto")
+            return self._rules_cache[1] if self._rules_cache else LeagueRules()
 
     def _competition_data(self) -> dict:
         """Datos de LaLiga (jugadores, equipos, temporada y jornada activa), con un minuto de caché
@@ -102,7 +105,7 @@ class CompetitionApi(BiwengerSession):
             return self._competition_cache[1]
         score_id = self._rules_or_default().score_id
         data = self._request(
-            "GET", f"{API_BASE}/competitions/{COMPETITION}/data", params={"lang": "es", "score": score_id}
+            "GET", f"{PUBLIC_BASE}/competitions/{COMPETITION}/data", params={"lang": "es", "score": score_id}
         )["data"]
         self._competition_cache = (now, data)
         return data
@@ -110,7 +113,7 @@ class CompetitionApi(BiwengerSession):
     def _round_data(self, round_id: int) -> dict:
         """Los partidos de una jornada: resultados, eventos y la jornada siguiente (`next`)."""
         return self._request(
-            "GET", f"{API_BASE}/rounds/{COMPETITION}/{int(round_id)}", params={"lang": "es"}
+            "GET", f"{PUBLIC_BASE}/rounds/{COMPETITION}/{int(round_id)}", params={"lang": "es"}
         )["data"] or {}
 
     # ------------------------------------------------------------------ #
@@ -368,7 +371,7 @@ class CompetitionApi(BiwengerSession):
         """(nombre, {jornada: puntos}) de un jugador esta temporada; None en las que no jugó. Una sola
         petición para todas las jornadas. Las que no aparecen es que su equipo no jugaba."""
         data = self._request(
-            "GET", f"{API_BASE}/players/{COMPETITION}/{int(player_id)}",
+            "GET", f"{PUBLIC_BASE}/players/{COMPETITION}/{int(player_id)}",
             params={"lang": "es", "fields": "id,name,reports(match(round),points)"},
         )["data"] or {}
         score_id = self._rules_or_default().score_id

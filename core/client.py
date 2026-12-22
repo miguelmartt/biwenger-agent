@@ -12,18 +12,23 @@ La única que se ha visto funcionar en una liga real, con la versión 1.0, es la
 from __future__ import annotations
 
 import logging
+import time
 from datetime import UTC, date, datetime
 
 from config.settings import settings
 from core.competition import COMPETITION, CompetitionApi, _standings
-from core.models import Lineup, MarketListing, Player, TeamState
+from core.models import Lineup, MarketListing, Player, RivalSquad, TeamState
 from core.parsers import _player_from_json, parse_lineup, ref_id
+from core.redact import describe_error
 from core.session import (
     API_BASE,
+    PUBLIC_BASE,
     BiwengerAuthError,
+    BiwengerRateLimited,
     BiwengerTokenExpired,
     BiwengerVersionError,
     detect_app_version,
+    rate_limited,
 )
 
 logger = logging.getLogger(__name__)
@@ -31,8 +36,10 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "API_BASE",
     "COMPETITION",
+    "PUBLIC_BASE",
     "BiwengerAuthError",
     "BiwengerClient",
+    "BiwengerRateLimited",
     "BiwengerTokenExpired",
     "BiwengerVersionError",
     "CreditsRequired",
@@ -41,6 +48,12 @@ __all__ = [
 
 # Tope de cláusula de Biwenger.
 MAX_CLAUSE = 150_000_000
+# Leer la liga entera cuesta una petición por rival, y Biwenger las cuenta (core/session.py). Para informar
+# valen las plantillas de hace unos minutos, y para seguir un partido, la tuya de hace un rato. Antes de
+# gastar dinero se vuelve a leer siempre.
+STANDINGS_TTL = 60
+SQUADS_TTL = 10 * 60
+MY_PLAYERS_TTL = 3_600
 
 
 class CreditsRequired(RuntimeError):
@@ -53,6 +66,9 @@ class BiwengerClient(CompetitionApi):
         super().__init__(app_version, league_id, team_id)
         # {jugador: ((día, precio de hoy), histórico)}
         self._price_history_cache: dict[int, tuple[tuple[date, int], list[tuple[int, int]]]] = {}
+        self._standings_cache: tuple[float, list[dict]] | None = None     # (caduca, clasificación)
+        self._squads_cache: tuple[float, list[RivalSquad]] | None = None  # (caduca, plantillas)
+        self._my_players: tuple[float, list[int]] | None = None           # (caduca, tu plantilla)
 
     # ------------------------------------------------------------------ #
     # Tu equipo
@@ -62,6 +78,7 @@ class BiwengerClient(CompetitionApi):
                   "players(id,owner),balance")
         data = self._request("GET", f"{API_BASE}/user", params={"fields": fields})["data"]
         owned = {p["id"]: p.get("owner") or {} for p in data.get("players") or []}
+        self._my_players = (time.monotonic() + MY_PLAYERS_TTL, list(owned))
         return TeamState(
             team_id=int(self._team_id),
             name=data.get("name", ""),
@@ -70,6 +87,18 @@ class BiwengerClient(CompetitionApi):
             lineup=parse_lineup(data.get("lineup")),
             owned=owned,
         )
+
+    def get_my_player_ids(self) -> list[int]:
+        """Los ids de tu plantilla, de la última vez que se leyó (lo hace la sincronización cada media hora).
+        Si Biwenger no admite más peticiones, valen los últimos que se sepan."""
+        if self._my_players and time.monotonic() < self._my_players[0]:
+            return self._my_players[1]
+        try:
+            return self.get_my_team().player_ids
+        except BiwengerRateLimited:
+            if self._my_players is None:
+                raise
+            return self._my_players[1]
 
     def get_balance(self) -> int:
         data = self._request("GET", f"{API_BASE}/user", params={"fields": "balance"})["data"]
@@ -105,10 +134,11 @@ class BiwengerClient(CompetitionApi):
                 logger.warning("Anuncio del mercado que no entiendo (%s); lo salto.", type(exc).__name__)
         return listings
 
-    def get_player(self, player_id: int) -> Player:
-        """Detalle completo de un jugador (nombre, posición, precio, tendencia, puntos)."""
+    def get_player(self, player_id: int, fresh: bool = False) -> Player:
+        """Detalle completo de un jugador (nombre, posición, precio, tendencia, puntos). Con `fresh`, el de
+        este momento: la copia pública puede ir unos minutos por detrás."""
         data = self._request(
-            "GET", f"{API_BASE}/players/{COMPETITION}/{int(player_id)}",
+            "GET", f"{API_BASE if fresh else PUBLIC_BASE}/players/{COMPETITION}/{int(player_id)}",
             params={"lang": "es", "fields": "*,prices,reports(match(round),points)"},
         )["data"]
         return _player_from_json(data, self._rules_or_default().score_id)
@@ -126,8 +156,8 @@ class BiwengerClient(CompetitionApi):
     def get_all_players(self) -> dict[int, Player]:
         """Catálogo de LaLiga: precio, puntos, estado, titularidad y dificultad del próximo partido.
 
-        Sale de `competitions/la-liga/data` en biwenger.as.com (no de cf.biwenger, que da 403 tras
-        Cloudflare). Cruza jugadores y equipos para poner a cada uno su próximo partido.
+        Sale de `competitions/la-liga/data`. Cruza jugadores y equipos para poner a cada uno su próximo
+        partido.
         """
         from lineup.predictor import attach_priors  # import local para evitar ciclos
 
@@ -149,10 +179,15 @@ class BiwengerClient(CompetitionApi):
     # La liga y los rivales
     # ------------------------------------------------------------------ #
     def _league_standings(self) -> list[dict]:
+        now = time.monotonic()
+        if self._standings_cache and now < self._standings_cache[0]:
+            return self._standings_cache[1]
         data = self._request(
             "GET", f"{API_BASE}/league", params={"include": "all", "fields": "*,standings"}
         )["data"]
-        return data.get("standings") or []
+        rows = data.get("standings") or []
+        self._standings_cache = (now + STANDINGS_TTL, rows)
+        return rows
 
     def get_standings(self) -> list[dict]:
         """Clasificación de la liga, por posición: {id, name, points, position, team_value,
@@ -190,6 +225,25 @@ class BiwengerClient(CompetitionApi):
             }
         return result
 
+    def get_rival_squads(self) -> list[RivalSquad]:
+        """Las plantillas de todos tus rivales, para informar: se guardan diez minutos. La que no se pueda
+        leer va sin jugadores (None). Para pagar una cláusula, get_manager_clauses, que lee la de ahora."""
+        now = time.monotonic()
+        if self._squads_cache and now < self._squads_cache[0]:
+            return self._squads_cache[1]
+        squads = []
+        for manager in self.get_league_managers():
+            try:
+                players = self.get_manager_clauses(manager["id"])
+            except Exception as exc:
+                if rate_limited(exc):
+                    raise
+                logger.warning("No pude leer la plantilla de un rival: %s", describe_error(exc))
+                players = None
+            squads.append(RivalSquad(id=manager["id"], name=manager["name"], players=players))
+        self._squads_cache = (now + SQUADS_TTL, squads)
+        return squads
+
     def get_manager_lineup(self, user_id: int) -> dict | None:
         """El once de un rival en la última jornada empezada, o None si no se ve: Biwenger lo enseña
         al empezar la jornada (o cuando diga tu liga)."""
@@ -218,6 +272,7 @@ class BiwengerClient(CompetitionApi):
             logger.info("[DRY RUN] %s %s", action, payload if payload is not None else params or path)
             return None
         kwargs = {key: value for key, value in (("params", params), ("json", payload)) if value is not None}
+        self._squads_cache = None  # que lo que se acaba de cambiar no salga como estaba
         return self._request(method, f"{API_BASE}{path}", **kwargs)
 
     def place_bid(self, player_id: int, amount: int, seller_id: int | None = None) -> dict | None:

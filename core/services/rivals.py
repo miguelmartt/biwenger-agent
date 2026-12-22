@@ -5,7 +5,9 @@ import logging
 
 from core.client import BiwengerClient
 from core.models import Player
+from core.redact import describe_error
 from core.services.squad import _fmt, free_market_players
+from core.session import rate_limited
 from lineup.predictor import predict
 
 logger = logging.getLogger(__name__)
@@ -24,8 +26,10 @@ def _league_ownership_counts(client: BiwengerClient) -> dict[int, int]:
     Solo lectura de datos de la liga (endpoints confirmados). Sirve para saber
     qué jugadores son 'diferenciales' (pocos los tienen)."""
     counts: dict[int, int] = {}
-    for m in client.get_league_managers():
-        for pid in client.get_manager_clauses(m["id"]):
+    for rival in client.get_rival_squads():
+        if rival.players is None:  # contar sin él daría por libres a los suyos
+            raise RuntimeError("no he podido leer la plantilla de todos tus rivales")
+        for pid in rival.players:
             counts[int(pid)] = counts.get(int(pid), 0) + 1
     for pid in client.get_my_team().player_ids:
         counts[int(pid)] = counts.get(int(pid), 0) + 1
@@ -36,9 +40,8 @@ def _safe_ownership_counts(client: BiwengerClient) -> tuple[dict[int, int], int]
     """Cuenta cuántos managers tienen a cada jugador, tolerando fallos de red.
     Devuelve ({} , 0) si no se puede (para caer al capitán por puntos sin romper)."""
     try:
-        managers = client.get_league_managers()
         counts = _league_ownership_counts(client)
-        return counts, len(managers) + 1  # +1 = tú
+        return counts, len(client.get_rival_squads()) + 1  # +1 = tú
     except Exception as exc:  # noqa: BLE001
         logger.warning("No pude leer propiedad de la liga (%s); capitán por puntos.", exc)
         return {}, 0
@@ -97,10 +100,8 @@ def rival_moves(client: BiwengerClient, catalog: dict[int, Player] | None = None
     from data.db import detect_rival_moves
 
     catalog = catalog if catalog is not None else client.get_all_players()
-    current: dict[str, dict] = {}
-    for m in client.get_league_managers():
-        ids = list(client.get_manager_clauses(m["id"]).keys())
-        current[str(m["id"])] = {"name": m.get("name", "?"), "player_ids": ids}
+    current = {str(rival.id): {"name": rival.name, "player_ids": list(rival.players)}
+               for rival in client.get_rival_squads() if rival.players is not None}
 
     def _names(ids):
         return ", ".join((catalog[int(i)].name if int(i) in catalog else str(i)) for i in ids)
@@ -119,7 +120,7 @@ def rival_moves(client: BiwengerClient, catalog: dict[int, Player] | None = None
 
 def collect_rival_moves(client: BiwengerClient, catalog: dict[int, Player] | None = None) -> int:
     """Detecta los movimientos de rivales y los ACUMULA (no los envía) para el
-    resumen diario. Se llama en cada sincronización; el envío es una vez al día."""
+    resumen diario. Se llama cada pocas horas; el envío es una vez al día."""
     from data.db import add_pending_rival_moves
 
     moves = rival_moves(client, catalog)  # detecta, actualiza estado y devuelve la lista
@@ -132,9 +133,10 @@ def collect_rival_moves(client: BiwengerClient, catalog: dict[int, Player] | Non
 
 
 def refresh_daily_analysis(client: BiwengerClient, catalog: dict[int, Player] | None = None) -> None:
-    """Calcula (en segundo plano) las infracciones del reglamento y la zona de
-    castigo, y las guarda en caché. Es la parte PESADA (muchas peticiones), por eso
-    se hace en un job periódico y NO al pulsar el botón."""
+    """Calcula (en segundo plano) lo del resumen diario: los movimientos de los rivales, las
+    infracciones del reglamento y la zona de castigo. Es la parte PESADA (muchas peticiones), por eso
+    se hace en un job periódico y NO al pulsar el botón. Si Biwenger no admite más peticiones, se
+    queda lo que hubiera."""
     import json
 
     from compliance.checker import compliance_lines, punishment_report
@@ -142,15 +144,26 @@ def refresh_daily_analysis(client: BiwengerClient, catalog: dict[int, Player] | 
 
     catalog = catalog if catalog is not None else client.get_all_players()
     try:
+        collect_rival_moves(client, catalog)
+    except Exception as exc:
+        if rate_limited(exc):
+            raise
+        logger.warning("refresh_daily_analysis: movimientos de rivales no concluyentes (%s)", describe_error(exc))
+
+    try:
         lines = compliance_lines(client, catalog)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
+        if rate_limited(exc):
+            raise
         logger.warning("refresh_daily_analysis: infracciones fallaron (%s)", exc)
         lines = []
     set_setting("cache_compliance", json.dumps(lines, ensure_ascii=False))
 
     try:
         pun = punishment_report(client, catalog) or ""
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
+        if rate_limited(exc):
+            raise
         logger.warning("refresh_daily_analysis: zona de castigo falló (%s)", exc)
         pun = ""
     set_setting("cache_punishment", pun)

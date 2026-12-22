@@ -3,7 +3,8 @@
 Un aviso por cambio, nunca uno por ejecución: si la sincronización con Biwenger falla cada
 media hora durante días, llega un mensaje al empezar y otro al volver a funcionar. Los
 trabajos que corren cada pocos minutos necesitan dos fallos seguidos (un corte de red
-puntual no merece un mensaje). Si caduca el token, fallan todos a la vez: un único aviso.
+puntual no merece un mensaje). Si caduca el token o Biwenger no admite más peticiones, fallan
+todos a la vez: un único aviso.
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import html
 import logging
 from collections.abc import Callable
 
-from core.client import BiwengerTokenExpired
+from core.client import BiwengerRateLimited, BiwengerTokenExpired
 from core.redact import describe_error, explain_error
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ LABELS = {
     "auto_lineup": "poner la alineación automática",
 }
 FREQUENT = {"sniper", "live_tracking"}
+ACCOUNT_JOB = "sync_state"  # siempre usa la cuenta: si va bien, Biwenger vuelve a admitir peticiones
 EXPIRED = "token"  # el aviso del token caducado: uno solo, aunque fallen todos los trabajos
 EXPIRED_MESSAGE = (
     "⚠️ El token de Biwenger ha caducado y estoy parado. Renuévalo sin tocar el servidor: entra en "
@@ -44,8 +46,12 @@ class JobHealth:
         self.notify = notify
         self.failures: dict[str, int] = {}
         self.alerted: set[str] = set()
+        self.paused_until = 0  # la hora de la última pausa avisada
 
     def on_error(self, job_id: str, exc: BaseException) -> None:
+        if isinstance(exc, BiwengerRateLimited):
+            self._on_pause(exc)
+            return
         logger.error("Job %s falló: %s", job_id, describe_error(exc))
         count = self.failures.get(job_id, 0) + 1
         self.failures[job_id] = count
@@ -57,8 +63,19 @@ class JobHealth:
                    f"⚠️ No he podido {LABELS.get(job_id, job_id)}: {_short(exc)}\n"
                    "Te aviso cuando vuelva a funcionar.")
 
+    def _on_pause(self, exc: BiwengerRateLimited) -> None:
+        if exc.until - self.paused_until < 5 * 60:  # la misma, vista por otro trabajo
+            return
+        self.paused_until = exc.until
+        logger.warning("%s", exc)
+        self._send(f"⏸️ {exc}. Hasta entonces no puedo ver tu equipo ni hacer nada con él, tampoco las "
+                   "auto-pujas: si tienes algo pendiente, prueba a hacerlo en Biwenger. Después sigo yo solo.")
+
     def on_success(self, job_id: str) -> None:
         self.failures.pop(job_id, None)
+        if self.paused_until and job_id == ACCOUNT_JOB:
+            self.paused_until = 0
+            self._send("✅ Biwenger vuelve a admitir peticiones de tu cuenta. Sigo con lo mío.")
         if EXPIRED in self.alerted:  # si un trabajo va bien, el token vuelve a valer
             self.alerted.discard(EXPIRED)
             self._send("✅ El token de Biwenger vuelve a funcionar. Sigo con lo mío.")

@@ -13,12 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from core.client import BiwengerClient
+from core.client import API_BASE, PUBLIC_BASE, BiwengerClient
 from core.models import Position
 from demo.api import DemoApi, DemoResponse
 
 FIXTURES = Path(__file__).parent / "fixtures"
-API = "https://biwenger.as.com/api/v2"
 
 
 def fixture(name: str) -> dict:
@@ -42,9 +41,12 @@ class _Recorded:
             "/rounds/league/516": previous, "/players/la-liga/101": fixture("player"),
         }
 
-    def request(self, method: str, url: str, **_kwargs) -> DemoResponse:
+    def request(self, method: str, url: str, headers: dict | None = None, **_kwargs) -> DemoResponse:
         assert method == "GET"
-        path = url.removeprefix(API)
+        public = url.startswith(PUBLIC_BASE)
+        path = url.removeprefix(PUBLIC_BASE if public else API_BASE)
+        # Lo de LaLiga, sin la cuenta; lo de tu liga, con ella.
+        assert public == ("/la-liga/" in path) and public == ("Authorization" in (headers or {})), path
         self.calls.append(path)
         return DemoResponse(200, self.routes[path]) if path in self.routes else DemoResponse(404)
 
@@ -188,7 +190,7 @@ def _paths(value, path: str = "") -> dict[str, set[str]]:
 def test_demo_league_answers_like_biwenger(path, name):
     api = DemoApi()
     injured = next(p["id"] for p in api.players.values() if p["reports"][-1]["status"] == "injured")
-    answer = api.request("GET", API + path.format(player=injured)).json()["data"]
+    answer = api.request("GET", API_BASE + path.format(player=injured)).json()["data"]
     data = fixture(name)
     if name == "competition":
         # La jornada del fixture ya ha empezado y la de la liga ficticia no: los partidos por jugar

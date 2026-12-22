@@ -56,10 +56,10 @@ def test_only_exceptional_bargains_are_announced():
     market = [_p(1, "Ganga", Position.FORWARD, 1_000_000, last_season=152),     # 4 puntos por partido
               _p(2, "Suplente", Position.FORWARD, 150_000, last_season=76),     # 2: barato, pero no rinde
               _p(3, "Caro", Position.FORWARD, 9_000_000, last_season=228)]      # 6 por 9 millones
-    text, buttons = bargain_alerts(_Client([], market, balance=20_000_000))
+    text, buttons = bargain_alerts(market)
     assert "Ganga" in text and "Suplente" not in text and "Caro" not in text
     assert buttons == [("✅ Fichar Ganga (1000k)", "bid:1:1000000")]
-    assert bargain_alerts(_Client([], market, balance=20_000_000)) == (None, None)  # una sola vez
+    assert bargain_alerts(market) == (None, None)  # una sola vez
 
 
 def test_optimize_suggests_upgrade_swap():

@@ -40,7 +40,7 @@ def test_live_events_come_from_the_round_and_only_mine():
 
     events = client.get_my_live_events([35156, 2247])
 
-    assert calls == ["https://biwenger.as.com/api/v2/rounds/la-liga/4909"]
+    assert calls == ["https://cf.biwenger.com/api/v2/rounds/la-liga/4909"]
     assert [(e.player_name, e.event_type, e.minute, e.round_id) for e in events] == [
         ("Pau Navarro", 1, 55, 4909), ("Pau Navarro", 6, 61, 4909),
     ]

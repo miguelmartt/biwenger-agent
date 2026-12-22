@@ -20,6 +20,9 @@ from __future__ import annotations
 
 import logging
 import re
+import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import requests
 from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_exponential
@@ -31,12 +34,16 @@ from core.redact import register_secret
 logger = logging.getLogger(__name__)
 
 API_BASE = "https://biwenger.as.com/api/v2"
+# Jugadores, jornadas y partidos son los mismos para todos: la web se los pide a este servidor, sin cuenta,
+# y así no gastan las peticiones que Biwenger admite a cada una.
+PUBLIC_BASE = "https://cf.biwenger.com/api/v2"
+ACCOUNT_HEADERS = ("Authorization", "X-League", "X-User", "X-Version", "X-Lang")
 WEB_URL = "https://biwenger.as.com/"
 # La web carga su bundle desde cdn.biwenger.com/app/v<versión>/…: ese número es el X-Version vigente.
 APP_VERSION_RE = re.compile(r"cdn\.biwenger\.com/app/v(\d+)")
 
 # Reintentos. Solo se repite lo que no puede hacer nada dos veces:
-#  - las lecturas (GET), ante fallos de red, timeouts y errores 5xx/429 de Biwenger;
+#  - las lecturas (GET), ante fallos de red, timeouts y errores 5xx de Biwenger (un 429 no: ver más abajo);
 #  - las escrituras (POST/PUT/DELETE: pujar, pagar una cláusula, vender…), SOLO si la conexión
 #    falló antes de mandar nada (DNS, conexión rechazada, timeout al conectar). Si la petición
 #    llegó a salir, aunque se corte la respuesta, NO se repite: podría pujar o pagar dos veces.
@@ -46,6 +53,15 @@ APP_VERSION_RE = re.compile(r"cdn\.biwenger\.com/app/v(\d+)")
 RETRY_ATTEMPTS = 3
 RETRY_WAIT = wait_exponential(multiplier=1, min=1, max=10)
 IDEMPOTENT_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+# Biwenger admite un número de peticiones por cuenta (500, visto en diciembre de 2026). Al pasarse contesta 429
+# y da la hora a la que volverá a atender, ocho horas después de la última petición: insistir la retrasa. Así
+# que se le hace caso y no se pide nada más hasta entonces. La hora se guarda en la base de datos, que
+# comparten el bot y los trabajos y sobrevive a un reinicio.
+PAUSE_KEY = "biwenger_paused_until"
+DEFAULT_PAUSE = 3_600     # si no dice la hora
+MAX_PAUSE = 24 * 3_600    # si la que dice es disparatada
+TZ = ZoneInfo("Europe/Madrid")
 
 
 def _connect_failed(exc: BaseException) -> bool:
@@ -66,13 +82,51 @@ def _retryable(method: str, exc: BaseException) -> bool:
         return _connect_failed(exc)
     if isinstance(exc, requests.HTTPError):
         status = exc.response.status_code if exc.response is not None else 0
-        return status >= 500 or status == 429
+        return status >= 500
     return True
+
+
+class BiwengerRateLimited(RuntimeError):
+    """Biwenger no admite más peticiones de la cuenta hasta `until` (epoch). Lo que se pedía no se ha hecho."""
+
+    def __init__(self, until: int) -> None:
+        self.until = until
+        end = datetime.fromtimestamp(until, TZ)
+        day = "" if end.date() == datetime.now(TZ).date() else f" del {end:%d/%m}"
+        super().__init__(f"Biwenger no admite más peticiones de tu cuenta hasta las {end:%H:%M}{day}")
 
 
 def rate_limited(exc: BaseException) -> bool:
     """¿Dice Biwenger que son demasiadas peticiones? Quien esté pidiendo cosas en bucle debe parar."""
-    return getattr(getattr(exc, "response", None), "status_code", None) == 429
+    return (isinstance(exc, BiwengerRateLimited)
+            or getattr(getattr(exc, "response", None), "status_code", None) == 429)
+
+
+def _check_pause() -> None:
+    """No deja salir una petición de la cuenta mientras Biwenger no las admita."""
+    from data.db import get_setting
+
+    until = int(get_setting(PAUSE_KEY) or 0)
+    if until > time.time():
+        raise BiwengerRateLimited(until)
+
+
+def _check_limit(resp) -> None:
+    """Si Biwenger contesta que son demasiadas peticiones, apunta hasta cuándo hay que esperar."""
+    if resp.status_code != 429:
+        return
+    now = int(time.time())
+    try:
+        until = int(resp.headers.get("x-rate-limit-reset") or 0)
+    except ValueError:
+        until = 0
+    until = min(until, now + MAX_PAUSE) if until > now else now + DEFAULT_PAUSE
+    try:
+        from data.db import set_setting
+        set_setting(PAUSE_KEY, str(until))
+    except Exception as exc:  # noqa: BLE001 - sin apuntarla se volverá a preguntar, y a esperar
+        logger.warning("No pude guardar la pausa que pide Biwenger: %s", type(exc).__name__)
+    raise BiwengerRateLimited(until)
 
 
 class _LoginServerError(RuntimeError):
@@ -231,12 +285,14 @@ class BiwengerSession:
         )(self._login_once)
 
     def _login_once(self) -> None:
+        _check_pause()
         resp = self._session.post(
             f"{API_BASE}/auth/login",
             json={"email": settings.biwenger_email, "password": settings.biwenger_password},
             headers={"X-Lang": "es", "X-Version": self._app_version},
             timeout=15,
         )
+        _check_limit(resp)
         if resp.status_code >= 500:
             raise _LoginServerError(f"Login falló ({resp.status_code}): Biwenger no responde bien")
         if resp.status_code != 200:
@@ -297,7 +353,7 @@ class BiwengerSession:
     def _account_leagues(self) -> list[dict]:
         # Sin X-League ni X-User: un id equivocado en el .env haría fallar justo lo que lo aclara.
         headers = {**self._base_headers(), "X-League": None, "X-User": None}
-        resp = self._session.request("GET", f"{API_BASE}/account", headers=headers, timeout=15)
+        resp = self._ask("GET", f"{API_BASE}/account", headers=headers)
         resp.raise_for_status()
         return (resp.json().get("data") or {}).get("leagues") or []
 
@@ -321,20 +377,40 @@ class BiwengerSession:
         self.login()
 
     def _request(self, method: str, url: str, **kwargs):
-        """Una petición autenticada a Biwenger, con la política de reintentos de arriba
-        (las escrituras no se repiten si la petición llegó a salir)."""
+        """Una petición a Biwenger, con la política de reintentos de arriba (las escrituras no se repiten
+        si la petición llegó a salir). Con la cuenta, salvo las que van a PUBLIC_BASE."""
         return Retrying(
             stop=stop_after_attempt(RETRY_ATTEMPTS), wait=RETRY_WAIT,
             retry=retry_if_exception(lambda exc: _retryable(method, exc)), reraise=True,
         )(self._send, method, url, **kwargs)
 
+    def _ask(self, method: str, url: str, **kwargs):
+        """Una petición con la cuenta, si Biwenger las admite ahora."""
+        _check_pause()
+        resp = self._session.request(method, url, timeout=15, **kwargs)
+        _check_limit(resp)
+        return resp
+
+    def _send_public(self, url: str, **kwargs):
+        """Un dato público, sin la cuenta. Va por Cloudflare, que a algunos servidores les cierra la puerta
+        (403): entonces se pide, también sin la cuenta, a la API de siempre."""
+        headers = dict.fromkeys(ACCOUNT_HEADERS)  # None: que no salgan las de la sesión
+        resp = self._session.request("GET", url, headers=headers, timeout=15, **kwargs)
+        if resp.status_code == 403:
+            resp = self._session.request("GET", url.replace(PUBLIC_BASE, API_BASE), headers=headers, timeout=15,
+                                         **kwargs)
+        resp.raise_for_status()
+        return resp.json() if resp.content else None
+
     def _send(self, method: str, url: str, **kwargs):
+        if url.startswith(PUBLIC_BASE):
+            return self._send_public(url, **kwargs)
         self._sync_token()  # adopta el token si lo renovaste con /token (otra sesión)
         self._sync_app_version()
         self._ensure_auth()
-        resp = self._session.request(method, url, timeout=15, **kwargs)
+        resp = self._ask(method, url, **kwargs)
         if _old_version(resp) and self._adopt_new_app_version():
-            resp = self._session.request(method, url, timeout=15, **kwargs)
+            resp = self._ask(method, url, **kwargs)
         if _old_version(resp):
             raise BiwengerVersionError(
                 f"Biwenger rechaza X-Version={self._app_version} y no he podido leer la nueva de su web. "
@@ -353,6 +429,6 @@ class BiwengerSession:
                 )
             self._token = None
             self.login()
-            resp = self._session.request(method, url, timeout=15, **kwargs)
+            resp = self._ask(method, url, **kwargs)
         resp.raise_for_status()
         return resp.json() if resp.content else None

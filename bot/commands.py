@@ -14,7 +14,7 @@ from bot import views
 from bot.telegram_bot import Html, grid
 from config.settings import settings
 from core import services
-from core.client import BiwengerClient
+from core.client import BiwengerClient, BiwengerRateLimited
 from core.redact import explain_error
 
 logger = logging.getLogger(__name__)
@@ -261,6 +261,8 @@ def handle_command(text: str, client: BiwengerClient):
         return "No conozco ese comando. Escribe /menu o /help.", None
     try:
         return handler(client)
+    except BiwengerRateLimited as exc:
+        return f"⏸️ {exc}. Vuelve a pedírmelo entonces.", None
     except Exception as exc:
         logger.exception("Error ejecutando %s", cmd)
         return f"Ups, algo ha fallado ejecutando {cmd}: {explain_error(exc)}", None
