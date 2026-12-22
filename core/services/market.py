@@ -15,6 +15,7 @@ from core.services.fixtures import _run_factor, _safe_team_fixtures
 from core.services.lineup import safe_rules
 from core.services.rivals import MIN_POINTS_TO_PROTECT
 from core.services.squad import _attach_price_history, _enrich, _fmt, free_market_players
+from core.session import rate_limited
 from economy.analyzer import BARGAIN_MIN_POINTS, ClauseRisk, ClauseTarget, build_report
 from economy.trends import analyze_trend
 from lineup.predictor import predict
@@ -55,7 +56,9 @@ def clause_opportunities(
         try:
             clauses = client.get_manager_clauses(manager["id"])
         except Exception as exc:  # noqa: BLE001
-            logger.warning("No pude leer la plantilla de %s: %s", manager["name"], exc)
+            logger.warning("No pude leer la plantilla de %s: %s", manager["name"], describe_error(exc))
+            if rate_limited(exc):
+                break
             continue
         for pid, info in clauses.items():
             clause = info.get("clause")

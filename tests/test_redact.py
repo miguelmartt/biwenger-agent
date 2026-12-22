@@ -81,6 +81,7 @@ def _http_error(status: int, body: str) -> requests.HTTPError:
      "Biwenger dice «No tienes saldo.»"),
     (_http_error(403, '{"status": 403, "message": "Invalid user"}'), "Biwenger dice «Invalid user»"),
     (_http_error(502, "<html>Bad gateway</html>"), "Biwenger no responde bien (HTTPError 502)"),
+    (_http_error(429, "{}"), "Biwenger dice que son demasiadas peticiones seguidas; prueba en unos minutos"),
     (_http_error(400, "[]"), "Biwenger no responde bien (HTTPError 400)"),
     (requests.ConnectionError("HTTPSConnectionPool(host='x', port=443): Max retries exceeded"),
      "Biwenger no responde bien (ConnectionError)"),

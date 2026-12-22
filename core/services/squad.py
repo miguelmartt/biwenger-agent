@@ -6,6 +6,8 @@ import logging
 from bidding.targets import free_market_only
 from core.client import BiwengerClient
 from core.models import Player
+from core.redact import describe_error
+from core.session import rate_limited
 
 logger = logging.getLogger(__name__)
 
@@ -60,12 +62,11 @@ def _attach_price_history(client: BiwengerClient, players: list[Player]) -> None
         if p.price_history:
             continue
         try:
-            detail = client.get_player(p.id)
-            p.price_history = detail.price_history
-            if not p.fitness:
-                p.fitness = detail.fitness
+            p.price_history = client.get_price_history(p)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Sin histórico de precios para %s: %s", p.id, exc)
+            logger.warning("Sin histórico de precios para %s: %s", p.id, describe_error(exc))
+            if rate_limited(exc):
+                break
 
 
 def squad_message(client: BiwengerClient, catalog: dict[int, Player] | None = None) -> str:

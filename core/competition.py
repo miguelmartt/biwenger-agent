@@ -31,7 +31,7 @@ from core.parsers import (
     report_points,
 )
 from core.rules import LeagueRules, parse_league_rules
-from core.session import API_BASE, BiwengerSession
+from core.session import API_BASE, BiwengerSession, rate_limited
 
 logger = logging.getLogger(__name__)
 
@@ -347,7 +347,8 @@ class CompetitionApi(BiwengerSession):
 
     def get_round_player_points(self, round_id: int, player_ids: list[int]) -> dict[int, dict]:
         """Puntos que hicieron unos jugadores en una jornada (sumando sus partes), con el sistema de
-        puntuación de la liga: {id: {name, points}}. `points` es None si no jugó."""
+        puntuación de la liga: {id: {name, points}}. `points` es None si no jugó; el que no aparece es
+        que no se ha podido leer."""
         info = self.get_round_info(int(round_id))
         parts = set(info.part_ids) if info else {int(round_id)}
         out: dict[int, dict] = {}
@@ -356,6 +357,8 @@ class CompetitionApi(BiwengerSession):
                 name, by_round = self.get_player_rounds(int(pid))
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Sin puntos de jornada para %s: %s", pid, type(exc).__name__)
+                if rate_limited(exc):
+                    break
                 continue
             played = [by_round[r] for r in parts if by_round.get(r) is not None]
             out[int(pid)] = {"name": name, "points": sum(played) if played else None}

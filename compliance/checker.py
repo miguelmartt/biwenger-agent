@@ -18,6 +18,8 @@ from __future__ import annotations
 import importlib
 import logging
 
+from core.session import rate_limited
+
 logger = logging.getLogger(__name__)
 
 
@@ -82,6 +84,8 @@ def check_low_clauses(client, catalog, rules) -> list[str]:
             clauses = client.get_manager_clauses(m["id"])
         except Exception as exc:  # noqa: BLE001
             logger.warning("Sin cláusulas de %s: %s", m.get("name"), exc)
+            if rate_limited(exc):
+                break
             continue
         manager_hits: list[tuple[int, str]] = []
         for pid, info in clauses.items():
