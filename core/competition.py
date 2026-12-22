@@ -274,8 +274,8 @@ class CompetitionApi(BiwengerSession):
     def has_live_games(self, now_epoch: int) -> bool:
         """¿Hay algún partido de la jornada en curso ahora mismo? (ventana de unas 2,5 h).
 
-        Se pregunta cada 5 minutos, así que el horario se guarda media hora: bajar entera la
-        competición (varios megas) cada vez sería un derroche."""
+        Se pregunta cada 5 minutos, así que el horario se guarda media hora: bajar cada vez la
+        competición entera, con sus más de 500 jugadores, sería un derroche."""
         now = time.monotonic()
         if not self._schedule_cache or now >= self._schedule_cache[0]:
             active = self.get_active_round() or {}

@@ -10,7 +10,8 @@ Límites de cada objetivo:
   - solo puja en el MISMO anuncio en el que lo marcaste (se guarda su cierre): si ese
     mercado cierra sin pujar o el jugador sale en otro anuncio, el objetivo caduca;
   - justo antes de pujar relee el saldo y solo puja si el tope cabe en el saldo menos el
-    colchón (BUDGET_SAFETY_MARGIN), contando lo ya pujado en esta misma pasada;
+    colchón (BUDGET_SAFETY_MARGIN), contando lo ya pujado en esta misma pasada (también lo que no se
+    sabe si llegó);
   - si no puede leer el saldo, no puja a ciegas.
 """
 from __future__ import annotations
@@ -22,7 +23,7 @@ from bidding.targets import free_market_only
 from bidding.valuation import spendable
 from config.settings import settings
 from core.client import BiwengerClient
-from core.redact import describe_error, redact
+from core.redact import describe_error, explain_error
 from data.db import active_snipe_targets, mark_snipe
 
 logger = logging.getLogger(__name__)
@@ -113,7 +114,11 @@ def process_snipes(client: BiwengerClient) -> list[str]:
         except Exception as exc:  # noqa: BLE001
             mark_snipe(pid, "error", type(exc).__name__)
             logger.warning("Sniper: la puja por %s falló (%s)", pid, describe_error(exc))
-            messages.append(f"⚠️ No pude pujar por {name}: {redact(str(exc))}")
+            answer = getattr(exc, "response", None)
+            if answer is None or answer.status_code >= 500:
+                committed += amount  # Biwenger no la ha rechazado: puede que sí haya llegado
+            messages.append(f"⚠️ No pude pujar por {name}: {explain_error(exc)}. No lo repito solo: mira en "
+                            "Biwenger si ha llegado a hacerse.")
             continue
         committed += amount
         if settings.dry_run:

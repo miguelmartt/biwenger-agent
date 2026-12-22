@@ -16,6 +16,8 @@ import logging
 import re
 import threading
 
+import requests
+
 from config.settings import settings
 
 MASK = "***"
@@ -64,6 +66,23 @@ def describe_error(exc: BaseException) -> str:
     response = getattr(exc, "response", None)
     status = getattr(response, "status_code", None)
     return f"{type(exc).__name__} {status}" if status else type(exc).__name__
+
+
+def explain_error(exc: BaseException) -> str:
+    """El error contado para ti, en un mensaje del bot: sin secretos ni jerga de red. Cuando Biwenger
+    rechaza algo dice por qué en su respuesta, y eso es lo que se enseña."""
+    response = getattr(exc, "response", None)
+    if response is not None:
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        reason = (body.get("userMessage") or body.get("message")) if isinstance(body, dict) else None
+        if isinstance(reason, str) and reason.strip():
+            return f"Biwenger dice «{redact(reason.strip()[:200])}»"
+    if isinstance(exc, requests.RequestException):
+        return f"Biwenger no responde bien ({describe_error(exc)})"
+    return redact(str(exc)).rstrip(".") or type(exc).__name__
 
 
 class RedactSecretsFilter(logging.Filter):

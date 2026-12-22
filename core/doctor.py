@@ -11,7 +11,7 @@ from config.settings import settings
 from core import __version__
 from core.client import BiwengerClient
 from core.models import TeamState
-from core.redact import describe_error, redact
+from core.redact import describe_error, explain_error
 from data.db import DatabaseUnavailable, engine, init_db
 
 OK, WARN, BAD = "✅", "⚠️ ", "❌"
@@ -45,12 +45,12 @@ def _check_biwenger(client: BiwengerClient) -> bool:
     try:
         leagues = client.get_leagues()
     except Exception as exc:  # noqa: BLE001
-        return _say(BAD, f"Biwenger: no puedo entrar en tu cuenta ({describe_error(exc)}). {redact(str(exc))[:200]}")
+        return _say(BAD, f"Biwenger: no puedo entrar en tu cuenta. {explain_error(exc)}.")
     team: TeamState | None = None
     try:
         team, rules = client.get_my_team(), client.get_league_rules()
     except Exception as exc:  # noqa: BLE001
-        _say(BAD, f"Biwenger: entro en tu cuenta, pero no leo tu equipo ({describe_error(exc)}). Revisa "
+        _say(BAD, f"Biwenger: entro en tu cuenta, pero no leo tu equipo. {explain_error(exc)}. Revisa "
                   "BIWENGER_LEAGUE_ID y BIWENGER_USER_ID (el id de tu equipo, no el de tu cuenta), o déjalos vacíos.")
     mine = client.context()[0]
     for league in leagues:

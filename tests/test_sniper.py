@@ -6,6 +6,8 @@ import dataclasses
 import time
 from datetime import UTC, datetime
 
+import requests
+
 from bidding.sniper import SNIPE_WINDOW_SECONDS, process_snipes
 from core.models import MarketListing
 from data.db import active_snipe_targets, add_snipe_target, cancel_snipe, init_db, list_snipe_targets
@@ -169,6 +171,33 @@ def test_snipe_counts_what_it_already_bid_in_the_same_run():
     c = _Client([_listing(906, until), _listing(907, until)], balance=1_500_000)
     process_snipes(c)
     assert len(c.bids) == 1
+
+
+def test_a_bid_that_may_have_arrived_counts_as_spent():
+    """Si se corta la respuesta no se sabe si la puja llegó: se cuenta. Si Biwenger la rechaza, no."""
+    rejected = requests.Response()
+    rejected.status_code = 400
+    rejected._content = b'{"userMessage": "Ese jugador ya no se vende"}'
+    for error, bids in ((requests.ReadTimeout("read timed out"), [555]),
+                        (requests.HTTPError("400", response=rejected), [555, 777])):
+        init_db()
+        until = _until(30)
+        for pid in (555, 777):
+            add_snipe_target(pid, f"Chollo {pid}", 3_000_000, listing_until=until)
+        client = _Client([_listing(555, until), _listing(777, until)], balance=5_000_000)  # solo cabe una
+
+        def place_bid(pid, amount, seller_id=None, client=client, error=error):
+            client.bids.append(pid)
+            if pid == 555:
+                raise error
+
+        client.place_bid = place_bid
+        messages = process_snipes(client)
+        assert client.bids == bids
+        assert "mira en Biwenger" in messages[0]
+        for pid in (555, 777):
+            cancel_snipe(pid)
+    assert "Ese jugador ya no se vende" in messages[0]
 
 
 def test_snipe_does_not_bid_blind_if_balance_unreadable():

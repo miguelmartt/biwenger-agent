@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from config.settings import settings
 from core.client import BiwengerClient
 from core.models import Player
-from core.redact import describe_error, redact
+from core.redact import describe_error, explain_error
 from core.services.fixtures import _run_factor, _safe_team_fixtures
 from core.services.lineup import safe_rules
 from core.services.rivals import MIN_POINTS_TO_PROTECT
@@ -26,9 +26,9 @@ CLAUSE_RISK_RATIO = 1.4
 
 # Contador de subidas de cláusula automáticas del día ("AAAA-MM-DD:n", en la tabla config).
 AUTO_CLAUSE_DAY_KEY = "autoclause_day"
-# Se marca al encenderla desde /auto. Hasta la 1.0 la subida no llegaba a hacerse nunca (la llamada
-# a Biwenger era otra); ahora gasta saldo de verdad, así que quien la tuviera encendida de antes la
-# tiene que volver a encender.
+# Se marca al encenderla desde /auto. Hasta la 1.0 la subida se pedía de una forma que la web de
+# Biwenger no usa, y lo normal es que no hiciera nada; ahora gasta saldo de verdad, así que quien la
+# tuviera encendida de antes la tiene que volver a encender.
 AUTO_CLAUSE_CONSENT_KEY = "auto_clause_consent"
 
 MADRID = ZoneInfo("Europe/Madrid")
@@ -306,9 +306,9 @@ def auto_raise_clauses(client: BiwengerClient, catalog: dict[int, Player], team)
         return []
     if get_setting(AUTO_CLAUSE_CONSENT_KEY) != "1":
         set_setting("auto_clause", "off")
-        return ["🛡️ He apagado la subida de cláusula automática. Hasta ahora no llegaba a subir nada por "
-                "un fallo mío; ya está arreglado y desde ahora sí gasta saldo, así que prefiero que la "
-                "vuelvas a encender tú en /auto si la quieres."]
+        return ["🛡️ He apagado la subida de cláusula automática. Hasta ahora se la pedía a Biwenger de una "
+                "forma que su web no usa, así que lo normal es que no subiera nada. Ya está arreglado y "
+                "desde ahora sí gasta saldo: vuelve a encenderla tú en /auto si la quieres."]
     today = datetime.now(MADRID).date().isoformat()
     day, _, count = (get_setting(AUTO_CLAUSE_DAY_KEY) or "").partition(":")
     attempts = int(count) if day == today and count.isdigit() else 0
@@ -338,7 +338,7 @@ def auto_raise_clauses(client: BiwengerClient, catalog: dict[int, Player], team)
             set_setting(marker, "failed")
             logger.warning("Auto-cláusula: falló la subida de %s (%s)", r.player.id, describe_error(exc))
             messages.append(
-                f"⚠️ No pude subir la cláusula de {r.player.name}: {redact(str(exc))}. "
+                f"⚠️ No pude subir la cláusula de {r.player.name}: {explain_error(exc)}. "
                 f"No lo reintentaré solo; súbela tú desde /mercado si quieres."
             )
             continue

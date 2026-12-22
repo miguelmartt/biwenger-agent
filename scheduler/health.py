@@ -12,7 +12,7 @@ import logging
 from collections.abc import Callable
 
 from core.client import BiwengerTokenExpired
-from core.redact import describe_error, redact
+from core.redact import describe_error, explain_error
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +75,6 @@ class JobHealth:
 
 def _short(exc: BaseException) -> str:
     """El error para el aviso de Telegram: sin secretos y escapado (el aviso va en HTML)."""
-    text = redact(str(exc)) or type(exc).__name__
+    text = explain_error(exc)
     text = text if len(text) <= 200 else text[:200] + "…"
     return html.escape(text, quote=False)

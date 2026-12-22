@@ -343,8 +343,8 @@ class BiwengerSession:
                 # No hay credenciales con las que re-loguear: hay que renovar el token a mano.
                 raise BiwengerTokenExpired(
                     "El token de Biwenger (BIWENGER_TOKEN) ha caducado o dejó de ser válido. "
-                    "Sácalo de nuevo del navegador (localStorage 'satellizer_token') y "
-                    "actualízalo en el .env."
+                    "Sácalo de nuevo del navegador (localStorage 'satellizer_token') y mándaselo al bot "
+                    "con /token, o ponlo en el .env."
                 )
             self._token = None
             self.login()

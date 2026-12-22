@@ -145,13 +145,13 @@ def test_auto_clause_raises_once_when_on(real_mode):
 
 
 def test_auto_clause_left_on_from_an_old_version_is_switched_off():
-    # Hasta la 1.0 no llegaba a gastar nada; ahora sí, así que hay que volver a encenderla.
+    # Hasta la 1.0 lo normal es que no gastara nada; ahora sí, así que hay que volver a encenderla.
     init_db()
     set_setting("auto_clause", "on")
     crack, owned = _vulnerable_crack()
     client = _Client([crack], owned=owned, balance=30_000_000)
     (message,) = services.auto_raise_clauses(client, {1: crack}, client.get_my_team())
-    assert "la vuelvas a encender" in message or "vuelvas a encender" in message
+    assert "vuelve a encenderla tú en /auto" in message
     assert get_setting("auto_clause") == "off" and client.raised == []
     assert services.auto_raise_clauses(client, {1: crack}, client.get_my_team()) == []
 
