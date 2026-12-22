@@ -30,7 +30,9 @@ código, sus comentarios y los mensajes del bot están en español.
 
 - `session.py`: el login (correo y contraseña, o el token de sesión), las cabeceras, la versión de
   la app y los reintentos. Las lecturas se reintentan; una escritura, solo si la conexión falló
-  antes de mandar nada.
+  antes de mandar nada. Los jugadores, las jornadas y los partidos se leen del servidor público de
+  Biwenger, sin tu cuenta. Si Biwenger dice que la cuenta ha hecho demasiadas peticiones, no se le
+  pide nada más con ella hasta la hora que da, que se guarda en la base de datos.
 - `competition.py`: LaLiga y las jornadas, solo lectura: el orden de la temporada, las partes
   aplazadas, los partidos, los eventos en directo, los puntos de cada jugador y la clasificación
   oficial de cada jornada.
@@ -92,16 +94,16 @@ uno se rompe y otro cuando vuelve.
 
 | Trabajo | Cuándo | Qué hace |
 |---|---|---|
-| `sync_state` | cada 30 minutos | Precios y puntos del día, lesiones nuevas, chollos, movimientos de rivales y, si está encendida, la subida de cláusula automática |
+| `sync_state` | cada 30 minutos | Precios y puntos del día, lesiones nuevas, chollos y, si está encendida, la subida de cláusula automática |
 | `daily_report` | 9:00 | El parte de la mañana |
 | `token_health` | 8:00 | Comprueba que la sesión sigue valiendo |
 | `rival_digest` | 15:00 | El resumen de rivales |
-| `daily_analysis` | cada 3 horas | Reglamento y zona de castigo, listos para `/resumendiario` |
+| `daily_analysis` | cada 3 horas | Movimientos de rivales, reglamento y zona de castigo, listos para `/resumendiario` |
 | `live_tracking` | cada 5 minutos | Goles, asistencias, rojas… solo mientras hay algún partido |
 | `save_predictions` | cada hora | Predicciones y quiniela, solo en las 24 horas antes de la jornada |
 | `postmatch` | 10:00, 14:00 y 20:00 | El resumen de la jornada, una vez, cuando los puntos son oficiales |
 | `learning` | 5:15 | Los puntos reales de lo que se predijo, y calibración si mejora |
-| `sniper` | cada minuto | Auto-pujas; si no hay ninguna, no le pregunta nada a Biwenger |
+| `sniper` | cada minuto | Auto-pujas; no le pregunta nada a Biwenger hasta que una está a punto de cerrar |
 | `auto_lineup` | cada 20 minutos | Si está encendida, pone el once en las 4 horas antes del primer partido |
 
 ## Datos

@@ -30,6 +30,9 @@ about HTTP. The code, its comments and the bot's messages are in Spanish.
 
 - `session.py`: login (email and password, or the session token), headers, the app version and
   the retries. Reads are retried; a write only if the connection failed before anything was sent.
+  Players, gameweeks and matches are read from Biwenger's public server, without your account. If
+  Biwenger says the account has made too many requests, nothing else is asked with it until the time
+  it gives, which is saved in the database.
 - `competition.py`: LaLiga and the gameweeks, read-only: the order of the season, postponed
   parts, matches, live events, each player's points and the official table of each gameweek.
 - `client.py`: your team, the market, your rivals and **every write**. They all go through one
@@ -90,16 +93,16 @@ one breaks and another when it recovers.
 
 | Job | When | What it does |
 |---|---|---|
-| `sync_state` | every 30 minutes | Prices and points of the day, new injuries, bargains, rivals' moves and, if it is on, auto clause-raising |
+| `sync_state` | every 30 minutes | Prices and points of the day, new injuries, bargains and, if it is on, auto clause-raising |
 | `daily_report` | 9:00 | The morning report |
 | `token_health` | 8:00 | Checks that the session is still valid |
 | `rival_digest` | 15:00 | The rivals' digest |
-| `daily_analysis` | every 3 hours | League rules and punishment zone, ready for `/resumendiario` |
+| `daily_analysis` | every 3 hours | Rivals' moves, league rules and punishment zone, ready for `/resumendiario` |
 | `live_tracking` | every 5 minutes | Goals, assists, red cards… only while there is a match on |
 | `save_predictions` | every hour | Predictions and 1X2 forecast, only in the 24 hours before the gameweek |
 | `postmatch` | 10:00, 14:00 and 20:00 | The gameweek summary, once, when the points are official |
 | `learning` | 5:15 | Real points of what was predicted, and calibration if it improves |
-| `sniper` | every minute | Auto-bids; if there are none, it asks Biwenger nothing |
+| `sniper` | every minute | Auto-bids; it asks Biwenger nothing until one is about to close |
 | `auto_lineup` | every 20 minutes | If it is on, sets the line-up in the 4 hours before the first match |
 
 ## Data
