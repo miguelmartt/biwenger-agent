@@ -8,9 +8,10 @@ ENV TZ=Europe/Madrid \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Versiones exactas (requirements.lock): una dependencia que cambia sola no puede romper el bot.
+# Versiones exactas y con su hash (requirements.lock): una dependencia no puede cambiar sola, ni
+# colarse un paquete manipulado.
 COPY requirements.lock .
-RUN pip install --no-cache-dir -r requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 
 # Usuario sin privilegios (uid/gid fijos 10001, los de la migración de DEPLOY_VPS.md).
 # /data es lo único en lo que escribe (la BD SQLite, montada como volumen); el resto, /tmp.

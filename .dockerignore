@@ -2,9 +2,18 @@
 .env
 .env.*
 *.db
+backtest-data
+# Lo que no hace falta para ejecutar el agente.
 .git
+.github
+.gitignore
 .venv
+*.md
+requirements*.txt
 tests
+tools
 **/__pycache__
 **/*.pyc
 .pytest_cache
+.mypy_cache
+.ruff_cache

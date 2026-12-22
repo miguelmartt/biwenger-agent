@@ -1,8 +1,14 @@
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .env
 *.db
+
+# Lo que descarga tools/backtest.py.
+backtest-data/
 
 # Reglas internas de tu liga (privado — no se publica). Usa league_rules.example.py.
 config/league_rules.py
