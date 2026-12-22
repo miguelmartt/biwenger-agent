@@ -10,13 +10,13 @@ import requests
 from tenacity import wait_none
 from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
 
-import core.client
+import core.session
 from core.client import BiwengerAuthError, BiwengerClient
 
 
 @pytest.fixture(autouse=True)
 def _no_wait(monkeypatch):
-    monkeypatch.setattr(core.client, "RETRY_WAIT", wait_none())
+    monkeypatch.setattr(core.session, "RETRY_WAIT", wait_none())
 
 
 class _Resp:
