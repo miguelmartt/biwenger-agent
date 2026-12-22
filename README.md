@@ -8,115 +8,172 @@
 
 **🌐 English** · [Español](./README.es.md)
 
-A personal AI-assisted agent to optimize your [Biwenger](https://biwenger.as.com)
-fantasy football league: optimal weekly lineup with a smart captain, last-minute
-bidding and "sniping", squad economy/market management, a fixture-calendar
-planner, differentials and a rival spy — all driven from a Telegram bot with
-button confirmation. It ships with a points predictor that **self-calibrates**,
-learning from its own hits.
+A Telegram bot that helps you run your [Biwenger](https://biwenger.as.com) LaLiga fantasy
+team: the best line-up of the gameweek with its captain, bargains and last-minute bids, who
+to sell and when, the fixtures ahead, what your rivals are doing and a summary when the
+gameweek ends. The bot speaks Spanish.
 
-> **Philosophy:** the agent *recommends*, you *decide*. No real action (buy, bid,
-> pay a clause, sell) runs without your explicit confirmation. The few optional
-> automations are **off by default**. It starts in safe mode (`DRY_RUN=true`),
-> which only simulates write actions.
+> **Philosophy:** the agent *recommends*, you *decide*. No real action (buy, bid, pay a
+> clause, sell) runs without your explicit confirmation. The two optional automations are
+> **off by default**. It starts in test mode (`DRY_RUN=true`), which only simulates write
+> actions.
 
 Every confirmation button is **single-use** and **expires after 10 minutes**, and before
 acting the agent re-reads the price, clause, owner and balance from Biwenger: if anything
 changed since you asked, it does nothing and tells you what changed. Bids go through the
 same two-step confirmation (picking a bid level asks before bidding).
 
-See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the full design and
-[`DEPLOY_VPS.md`](./DEPLOY_VPS.md) to run it 24/7 with Docker.
+[`ARCHITECTURE.md`](./ARCHITECTURE.md) explains how it is built and
+[`DEPLOY_VPS.md`](./DEPLOY_VPS.md) how to run it 24/7 on a server.
 
-## About the Biwenger API
+## Try it in a minute
 
-Biwenger has **no** public API, so `core/client.py` is built by reverse-engineering
-the web app's requests (headers, payloads), also drawing on community projects
-like [pablopb3/biwenger-api](https://github.com/pablopb3/biwenger-api) and
-[biwenger-java-api](https://github.com/jbujalance/biwenger-java-api). Since the
-unofficial API can change without notice, if something breaks check the endpoints
-with your browser devtools (Network tab). All HTTP access is isolated in a single
-file (`core/client.py`) precisely so that's the only place you need to touch.
-
-## Quickstart
+A made-up league where every command and button works in your console: no Biwenger account,
+no Telegram and no network. It ignores your `.env` and saves nothing.
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.lock   # the exact versions the Docker image uses
-cp .env.example .env   # fill in your credentials and league IDs
-python main.py --once  # run one manual cycle (no automated bidding yet)
+git clone https://github.com/miguelmartt/biwenger-agent.git && cd biwenger-agent
+docker build -t biwenger-agent .
+docker run --rm -it biwenger-agent python main.py --demo
 ```
 
-## Modules
+Or without Docker, with Python 3.12 or newer:
 
-- `core/` — Biwenger HTTP client (login, squad, market, bids) and data models.
-- `lineup/` — per-player points prediction + optimal-lineup solver (PuLP).
-- `bidding/` — ideal/maximum bid calculation + "sniping" engine at market close.
-- `economy/` — trend analysis, buy/sell suggestions, budget simulation.
-- `bot/` — Telegram notifications and interaction.
-- `scheduler/` — orchestration of all periodic jobs (APScheduler).
-- `data/` — database models (SQLAlchemy) to store price/points history.
+```bash
+python -m venv .venv && source .venv/bin/activate   # on Windows: .venv\Scripts\activate
+pip install -r requirements.lock
+python main.py --demo
+```
 
-## Bot commands (Telegram)
+This is what `/alineacion` answers there:
+
+```
+⚽ Alineación para Jornada 17
+5-2-3 · 64,3 pts esperados
+⭐ Capitán: R. Vaguada · casi nadie más lo tiene
+🎯 Ariete: G. Lentisco (+3 si marca)
+
+POR
+🟢 E. Páramo · 4,5 · Llanura (fuera)
+
+DEF
+🟢 R. Vaguada ⭐ · 6,8 · Llanura (fuera)
+🟢 T. Cañada · 6,3 · Llanura (fuera)
+🔴 N. Yedra (es medio) · 4,4 · Costa Clara (casa)
+...
+```
+
+## Install
+
+You need a Biwenger account, a Telegram bot of your own (@BotFather gives you one; step 1 of
+[`DEPLOY_VPS.md`](./DEPLOY_VPS.md) shows how to get your chat id) and Docker.
+
+```bash
+cp .env.example .env                                 # fill in Biwenger and Telegram
+docker compose build
+docker compose run --rm app python main.py --check   # is everything right?
+docker compose up -d
+```
+
+`--check` only reads: it tries your configuration, your Biwenger account and your bot, says
+what is wrong and lists your leagues with their ids, in case you have more than one. If you
+sign in to Biwenger with Google, Facebook or Apple, `.env.example` explains how to use your
+session token instead of a password.
+
+Without Docker it is the same `.env`, then `python main.py --check` and `python main.py`.
+
+## Bot commands
 
 Every morning at 9:00 you get **one report** with what matters already inside: your
 position in the league and the gap to the leader, when the gameweek starts, your
 budget and squad value, injuries, offers, players worth selling now and the suggested
-captain. It comes with just two buttons (lineup and menu). The menu has six buttons
-(report, lineup, market, league, gameweek and "more"); navigating edits the same message
+captain. It comes with just two buttons (line-up and menu). The menu has six buttons
+(report, line-up, market, league, gameweek and "more"); navigating edits the same message
 instead of piling up new ones.
 
 - `/parte` — the morning report, now.
+- `/alineacion` — the best XI your league allows: formations, players out of position, players per club and captain price cap. The **captain** is the one with most expected points, with a small bonus if few others own him (captaining him pays off more for climbing the table), and the **striker** the one most likely to score. In free leagues choosing them costs Biwenger credits, so the agent only tells you who it would pick.
+- `/mercado` — bargains, price trends and clauses, with buttons to buy, sell and raise.
 - `/liga` — the league table, with the gaps above and below you.
 - `/jornada` — the gameweek's matches with kick-off times and which of your players play in each.
 - `/menu` — everything with buttons.
-- `/alineacion` — the optimal XI of the gameweek, with a **smart captain**: combines expected points (already including match difficulty) with a small bonus if the player is a differential (few others own him → captaining him pays off more for climbing the table).
-- `/mercado` — bargains, price trends and clauses (with buttons to buy/sell).
+- `/equipo` — your squad with prices and trends.
 - `/optimizar` — the best move: sell X and buy Z to gain points, **looking at upcoming gameweeks** (rewards players with an easy run ahead).
 - `/vender` — sell timing: who to offload NOW because their price has peaked or is dropping, and/or a tough fixture run is coming (with a sell button).
-- `/calendario` — difficulty of your team's next 5 gameweeks: separates easy runs (who to captain/hold) from tough runs (who to rotate or sell before the price drops).
+- `/calendario` — difficulty of your team's next 5 gameweeks: easy runs (who to captain or hold) and tough ones (who to rotate or sell before the price drops).
 - `/diferenciales` — your strong players that almost nobody else owns (your edge) plus "free gems": strong players that NOBODY owns and are on the free market.
-- `/quiniela` — 1X2 forecast of the gameweek (saved to evaluate later).
-- `/resumen` — how your team did last gameweek + model learning.
+- `/quiniela` — 1X2 forecast of the gameweek, saved to count the hits later.
+- `/resumen` — how the last gameweek went: your official points and position, best and worst player, captain, striker, what was expected of your XI and the quiniela hits. It also arrives on its own, once, when Biwenger gives out the points.
+- `/resumendiario` — what your rivals did today and who breaks the league rules (see below).
 - `/objetivos` — your scheduled auto-bids (sniping).
-- `/auto` — enable/disable the automations (see below).
-- `/aprendizaje` — status of the predictor's self-calibration.
+- `/auto` — enable or disable the automations (see below).
+- `/aprendizaje` — how accurate the predictor has been in your league, and whether tuning it helps.
 - `/token <value>` — hot-refresh the Biwenger token, without touching the server. The bot deletes your message with the token from the chat once it's stored.
-- `/equipo`, `/help`.
+- `/help`.
 
-### Bounded automations (`/auto`)
+While your players are on the pitch you also get their goals, own goals, assists, red cards,
+missed penalties and injuries.
+
+### Automations with limits (`/auto`)
 
 Two switches, **both off by default**. The agent never acts unless you turn them on:
 
-- **Auto-lineup** (zero risk): sets your optimal XI once per gameweek, ~4h before
-  the first match. Reversible: you can change it before the deadline.
-- **Auto clause-raising**: shields your vulnerable stars (low clause) by raising it.
-  It spends budget and uses a write endpoint that isn't fully confirmed yet — watch it
-  the first time you enable it. Limits: at most `AUTO_CLAUSE_MAX_PER_DAY` attempts a day
-  (1 by default), only if the whole raise fits in your balance minus
-  `BUDGET_SAFETY_MARGIN`, and one attempt per player: if it fails, it tells you once and
-  doesn't retry every 30 minutes.
+- **Auto line-up**: sets your best XI once per gameweek, within the 4 hours before the first
+  match, and tells you. It follows your league's rules and never spends Biwenger credits: in
+  free leagues it leaves the captain and striker you had. If it can't read the rules, it
+  touches nothing. You can change the line-up before the deadline.
+- **Auto clause-raising**: shields your good players with a low clause by raising it. It
+  spends balance without asking each time, so it has limits: at most
+  `AUTO_CLAUSE_MAX_PER_DAY` attempts a day (1 by default), only if the whole cost fits in
+  your balance minus `BUDGET_SAFETY_MARGIN`, and one attempt per player: if it fails, it
+  tells you once and doesn't retry.
 
 Pre-authorized auto-bids (sniping) are tied to the market listing you marked them on: the
 agent only bids on that listing, right before it closes, and only if the cap fits in your
 balance minus the safety margin. If that market closes, the target expires.
 
-### Rival spy (proactive)
+**What has been seen working in a real league:** reading, the reports and, with version
+1.0.0, a free-market bid. Every action now sends exactly what Biwenger's web app sends, taken
+from its code, but line-ups, clauses and sales have not been watched one by one yet: check the
+first one of each in Biwenger.
+
+### Rival digest
 
 Once a day (15:00) the agent sends a **single digest** with all of your rivals'
-transfers/sales for that day, grouped in one message (deduplicated in the DB, no
-repeats) — instead of dripping one message per move. The first time it just learns
-the state, without dumping a giant alert.
-
-Players worth selling before their price falls go in the morning report (urgent
-drops only); the full analysis is in `/vender`.
+transfers and sales of the day, instead of one message per move. The first time it just
+learns who has whom, without dumping a giant alert.
 
 **Optional league-rule checks.** If you create `config/league_rules.py` (see
 `config/league_rules.example.py`; it's gitignored, so your rules stay private),
 the agent flags rivals that break your league's agreed rules — clauses below the
-required minimum, a captain over a value cap, too many players from the same club
-— inside that same daily digest. You can also pull the digest on demand with
-`/resumendiario`.
+required minimum, a captain over a value cap, too many players from the same club —
+and who is in the punishment zone, inside that same digest.
+
+## How well does it predict?
+
+Expected points = what the player does when he plays (his season average, pulled towards what
+players of that position and price usually score) × the chance that he plays × how hard the
+match is. [`tools/backtest.py`](./tools/backtest.py) measures it with matches already played,
+using for each gameweek only what was known before it. With 209 LaLiga players and 17
+gameweeks of 2026-27:
+
+| Method | Typical error, points per player (RMSE) | Points per gameweek of the XI it picks |
+|---|---|---|
+| **This version** | **3.14** | **44.3** |
+| Season average × share of matches played | 3.25 | 43.6 |
+| Version 1.0.0 (last 5 gameweeks) | 3.41 | 42.5 |
+| Season average | 3.43 | 41.8 |
+
+So it helps, but don't expect miracles: most of what happens in a single gameweek is luck. And
+the measurement has limits: one season, players who have been in LaLiga for years, and no
+match difficulty, because Biwenger doesn't keep past values. The formula was tuned with this
+same season; choosing its numbers with the first half only and measuring on the second, it
+still wins.
+
+The agent also keeps score of itself. It saves what it expected of each player, compares it
+with what happened and tries to calibrate itself, but **it only adopts the change if it wins
+on gameweeks it had not seen**. `/aprendizaje` (or `python main.py --evaluate`) shows how it is
+going, next to what a plain season average would have got.
 
 ## Staying up on its own
 
@@ -126,25 +183,14 @@ The unofficial API changes without notice, so the agent is built to survive it:
   "Old version". The agent reads the new number from biwenger.as.com, keeps using it
   (it's stored in the database) and tells you on Telegram. `BIWENGER_APP_VERSION` in
   `.env` is only the starting value.
-- **Gameweeks.** The current gameweek comes from the competition's `activeEvents`, not
-  from `rounds/league` (which points at the finished or a postponed round between
-  gameweeks).
+- **Gameweeks.** It follows the order of the season, not the round ids, and a postponed
+  part counts in the gameweek it belongs to.
 - **Failure alerts.** If a scheduled job stops working you get one message when it
   breaks and one when it recovers, never one per run. An expired token is a single
   alert for every job.
-- **Pinned dependencies.** The image installs `requirements.lock` (exact versions tested
-  together), so a library update can't break it behind your back. `.dockerignore` keeps
-  `.env`, the database and the tests out of the image.
-
-The tests always use an in-memory SQLite database (`tests/conftest.py` forces it before
-importing anything, and blanks the credentials), so they can't touch your real one. The
-image doesn't ship the tests; to run them in a throwaway container, mount them:
-
-```bash
-docker build -t biwenger-agent:test .
-docker run --rm --user root -v "$PWD/tests:/app/tests:ro" biwenger-agent:test \
-  sh -c "pip install -q pytest==8.3.5 && python -m pytest -q -p no:cacheprovider"
-```
+- **Locked dependencies.** The image installs `requirements.lock`: exact versions, tested
+  together and checked against their hashes. Every week the CI looks for known
+  vulnerabilities in them.
 
 ## Security
 
@@ -157,6 +203,10 @@ docker run --rm --user root -v "$PWD/tests:/app/tests:ro" biwenger-agent:test \
 - **No double writes.** The Biwenger client retries reads, but never retries a write (bid,
   clause, sale) that may have reached Biwenger; and it never retries a login rejected with
   a 4xx (wrong password), to avoid locking the account.
+- **It never spends Biwenger credits**, which cost real money: in a free league it refuses
+  any line-up that would.
+- **Test mode unless you say otherwise.** Only a clear "no" in `DRY_RUN` turns on real mode;
+  empty or mistyped stays in test mode.
 - **Secrets out of the logs.** A logging filter masks the Telegram bot token and the
   Biwenger token and password (including the `/bot<TOKEN>/` URL that `requests` puts in
   its exception messages). Docker logs rotate (3 files of 10 MB).
@@ -164,18 +214,65 @@ docker run --rm --user root -v "$PWD/tests:/app/tests:ro" biwenger-agent:test \
   recreate the container; see [`DEPLOY_VPS.md`](./DEPLOY_VPS.md). Do the same with the
   Biwenger password or token if they show up in old logs.
 - **Hardened container.** Non-root user, read-only filesystem (writes only to `/data` and
-  an in-memory `/tmp`), no capabilities, `no-new-privileges`, memory and process limits.
-- The SQLite database stores the token renewed with `/token` in plain text: the file is
-  owner-only (0600) and any backup of it is a secret.
+  an in-memory `/tmp`), no capabilities, `no-new-privileges`, memory and process limits, and
+  no open ports.
+- **The Biwenger token is as good as your password**, and the ones we have seen carry no
+  expiry date. The one renewed with `/token` is stored in the SQLite database in plain text:
+  the file is owner-only (0600) and any backup of it is a secret.
+
+## About the Biwenger API
+
+Biwenger has **no** public API, so the client is built by reading what the web app does
+(headers, payloads), also drawing on community projects like
+[pablopb3/biwenger-api](https://github.com/pablopb3/biwenger-api) and
+[biwenger-java-api](https://github.com/jbujalance/biwenger-java-api). It only covers LaLiga.
+
+All HTTP access is in `core/`, so that a change in the API is fixed in one place:
+`session.py` (login, headers, retries), `competition.py` (LaLiga and the gameweeks),
+`client.py` (your team, the market and every write) and `parsers.py` (JSON to models).
+`tests/test_contract.py` runs them against anonymized responses saved in `tests/fixtures/`:
+if something breaks, compare those files with what your browser shows (devtools, Network tab).
+
+One trap if you are building your own: the per-player `points` of
+`rounds/la-liga/{id}` change on every request. The good ones come from the player's detail
+(`reports`) and, for each manager, from the league's official table.
+
+## Code and development
+
+- `core/` — Biwenger client, league rules, data models and the logic shared by the bot and the scheduled jobs (`core/services/`).
+- `lineup/` — points prediction and the line-up solver (PuLP with HiGHS).
+- `bidding/` — bid levels and the auto-bid at market close.
+- `economy/` — price trends and buy/sell suggestions.
+- `quiniela/`, `live/`, `compliance/`, `learning/` — 1X2 forecast, live alerts, league-rule checks and self-evaluation.
+- `bot/` — Telegram: commands, views, confirmations and polling.
+- `scheduler/` — the periodic jobs (APScheduler) and the failure alerts.
+- `data/` — the SQLite database (SQLAlchemy).
+- `demo/` — the made-up league; the tests use it too.
+- `tools/` — the predictor measurement.
+
+```bash
+pip install -r requirements.lock
+pip install -r requirements-dev.txt
+python -m pytest && ruff check . && mypy
+```
+
+The tests always use an in-memory database and blank credentials (`tests/conftest.py`), so
+they can't touch your real ones. The image doesn't ship them; to run them inside it, mount them:
+
+```bash
+docker build -t biwenger-agent:test .
+docker run --rm --user root -v "$PWD/tests:/app/tests:ro" biwenger-agent:test \
+  sh -c "pip install -q pytest==9.2.0 && python -m pytest -q"
+```
 
 ## Important notice
 
 Automating your account may conflict with Biwenger's terms of use. The real risk
 is an account ban, not a legal one, but:
 
-- Start in **dry-run** mode (notify only, no actions) until you trust the logic.
-- Add random jitter to automated bid timings so it doesn't look like perfect bot traffic.
-- Don't poll the market aggressively; once every few minutes is more than enough except in the final minutes before close.
+- Start in **test mode** (`DRY_RUN=true`) until you trust the logic.
+- Don't make it poll more. It reads your league every 30 minutes, the matches every 5 while
+  they are being played, and the market every minute only while you have an auto-bid pending.
 
 This is a personal, educational tool, unaffiliated with Biwenger or AS.
 "Biwenger" is a trademark of its respective owners.

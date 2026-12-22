@@ -1,169 +1,171 @@
-# Despliegue en un VPS (modo seguro)
+# Running it 24/7 on a server
 
-Guía para dejar el agente corriendo 24/7 en tu VPS, en **modo solo lectura**
-(`DRY_RUN=true`): lee tu liga, te avisa por Telegram con la alineación óptima
-y el informe de economía, y guarda histórico de precios. **No puja ni cambia
-nada en tu cuenta.** Las pujas reales son una fase posterior.
+**🌐 English** · [Español](./DEPLOY_VPS.es.md)
 
-Todos los comandos se ejecutan **por SSH en el VPS** (`ssh root@TU_VPS_IP`).
-El agente va aislado en su propio contenedor Docker, sin tocar el resto de tus
-servicios, y sin abrir ningún puerto (solo hace peticiones salientes → no hay
-que tocar el firewall).
+How to leave the agent running on your own server, starting in **test mode**
+(`DRY_RUN=true`): it reads your league, writes to you on Telegram and keeps the price
+history, but **it doesn't bid or change anything in your account**.
+
+Every command runs **on the server, over SSH**, and you need Docker with Compose. The agent
+lives in its own container, away from the rest of your services, and opens no ports: it only
+makes outgoing requests, so there is nothing to change in the firewall.
 
 ---
 
-## Paso 1 — Crear el bot de Telegram (una sola vez)
+## Step 1 — Create the Telegram bot (only once)
 
-1. En Telegram, habla con **@BotFather** → `/newbot` → dale un nombre. Te dará un **token**
-   (algo como `123456789:AAE...`). Guárdalo.
-2. Escribe un mensaje cualquiera a tu bot nuevo (para abrir la conversación).
-3. Para sacar tu **chat_id**: abre en el navegador
-   `https://api.telegram.org/bot<TU_TOKEN>/getUpdates` y busca `"chat":{"id":XXXXX`.
-   Ese número es tu `TELEGRAM_CHAT_ID`. (Esa URL lleva tu token: no la pegues en ningún sitio.)
+1. In Telegram, talk to **@BotFather** → `/newbot` → give it a name. You get a **token**
+   (something like `123456789:AAE...`). Keep it.
+2. Send any message to your new bot, to open the conversation.
+3. To find your **chat id**, open `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` in the
+   browser and look for `"chat":{"id":XXXXX`. That number is your `TELEGRAM_CHAT_ID`. (That URL
+   carries your token: don't paste it anywhere.)
 
-El bot solo atiende a ese chat privado: ignora grupos, a cualquier otra persona y los
-mensajes editados.
+The bot only listens to that private chat: it ignores groups, everybody else and edited
+messages.
 
-## Paso 2 — Subir el proyecto al VPS
-
-Descomprime `biwenger-agent.zip` y súbelo a `/root/biwenger-agent`. Desde tu equipo:
+## Step 2 — Get the project
 
 ```bash
-scp biwenger-agent.zip root@TU_VPS_IP:/root/
+cd /root
+git clone https://github.com/miguelmartt/biwenger-agent.git
+cd biwenger-agent
 ```
 
-Y ya en el VPS:
-
-```bash
-cd /root && unzip biwenger-agent.zip && cd biwenger-agent
-```
-
-## Paso 3 — Configurar el `.env`
+## Step 3 — Fill in the `.env`
 
 ```bash
 cp .env.example .env
+chmod 600 .env
 nano .env
 ```
 
-Rellena:
+- `BIWENGER_EMAIL` and `BIWENGER_PASSWORD`, or `BIWENGER_TOKEN` if you sign in with Google,
+  Facebook or Apple (the file explains how to get it).
+- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, from step 1.
+- Leave `DRY_RUN=true`. `BIWENGER_LEAGUE_ID` and `BIWENGER_USER_ID` can stay empty: your first
+  league is used.
 
-- `BIWENGER_EMAIL` y `BIWENGER_PASSWORD` — tus credenciales de Biwenger.
-- `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` — los del paso 1.
-- Deja `DRY_RUN=true` (modo seguro, ya viene así). `BIWENGER_LEAGUE_ID` y
-  `BIWENGER_USER_ID` pueden quedarse vacíos: se resuelven solos tras el login.
+> The `.env` holds your password: it stays on the server. Don't commit it or share it.
 
-> El `.env` con tu contraseña vive solo en el VPS. No lo subas a git ni lo compartas.
-> Déjalo legible solo para root: `chmod 600 .env`.
-
-## Paso 4 — Prueba de humo (un ciclo manual)
-
-Antes de dejarlo corriendo, un ciclo único para confirmar que hace login, lee tu
-liga y te llega el mensaje de Telegram:
+## Step 4 — Check it
 
 ```bash
 docker compose build
-docker compose run --rm app python main.py --once
+docker compose run --rm app python main.py --check
 ```
 
-Deberías ver en el log el login OK y recibir en Telegram la alineación sugerida y
-el informe de economía. Si Biwenger ha cambiado de versión ("Old version"), el agente
-lee la nueva de la web y sigue solo; solo si no pudiera leerla tendrías que subir
-`BIWENGER_APP_VERSION` en `.env` al número actual (se ve en la URL del bundle de la web:
-`cdn.biwenger.com/app/vXXX/...`).
+It only reads. It says whether it can sign in to Biwenger and write to you on Telegram, and
+what to fix if it can't. If you have several leagues it lists their ids: put the one you want in
+`BIWENGER_LEAGUE_ID`.
 
-## Paso 5 — Arrancar en 24/7
+## Step 5 — Leave it running
 
 ```bash
 docker compose up -d
-docker compose logs -f    # ver que arranca bien; Ctrl+C para salir del log
+docker compose logs -f    # Ctrl+C to leave the log
 ```
 
-Queda con `restart: unless-stopped`, así que sobrevive a
-reinicios del VPS.
+It restarts by itself after a failure or a server reboot. In Telegram, write `/menu` to your bot.
 
-El contenedor va endurecido (`docker-compose.yml`): corre como el usuario `app`
-(uid/gid 10001), con el sistema de archivos de solo lectura (solo escribe en `/data`, el
-volumen de la BD, y en un `/tmp` en memoria), sin capacidades de root,
-`no-new-privileges`, 768 MB de memoria como máximo y 128 procesos. Si algún día lo ves
-reiniciarse por falta de memoria (`docker compose ps`, `docker stats`), sube `mem_limit`.
+The container is hardened (`docker-compose.yml`): it runs as the user `app` (uid/gid 10001) with a
+read-only filesystem (it only writes to `/data`, the database volume, and to an in-memory `/tmp`),
+no root capabilities, `no-new-privileges`, 768 MB of memory at most and 128 processes. If you ever
+see it restart because of memory (`docker compose ps`, `docker stats`), raise `mem_limit`.
+
+## Real mode
+
+When it has been advising you well for a few days, set `DRY_RUN=false` in the `.env` and run
+`docker compose up -d`. From then on, when you confirm with a button it does it for real. Start
+with something small and check in Biwenger that it is right.
 
 ---
 
-## Actualizar desde una versión anterior (una sola vez)
-
-Las versiones anteriores corrían como root y el volumen `biwenger_data` es de root. Ahora
-el bot corre como el usuario 10001, así que, **una sola vez**, al actualizar hay que pasarle
-el volumen. Por SSH en el VPS, en `/root/biwenger-agent`:
+## Day to day
 
 ```bash
-# 1. Trae el código nuevo (como lo hagas: git pull, o sube y descomprime el zip).
-# 2. Construye la imagen nueva y para el bot.
+docker compose logs -f              # follow the log
+docker compose up -d                # apply a change in the .env
+docker compose down                 # stop the agent
+```
+
+`docker compose restart` doesn't read the `.env` again: after changing it, use
+`docker compose up -d`. The logs rotate by themselves: 3 files of 10 MB at most.
+
+### Update
+
+```bash
+cd /root/biwenger-agent
+git pull
+docker compose build --pull
+docker compose up -d
+```
+
+`--pull` also brings the security fixes of the base image, so it is worth doing now and then even
+if there is no new version. The database updates itself on start. The
+[changelog](./CHANGELOG.md) says if a version needs anything else.
+
+### Backup
+
+The history lives in the `biwenger_data` volume. This copies it safely while the agent is running:
+
+```bash
+docker compose exec app python -c "import sqlite3; sqlite3.connect('/data/biwenger.db').execute(\"VACUUM INTO '/data/backup.db'\")"
+docker compose cp app:/data/backup.db ./biwenger-backup.db
+docker compose exec app rm /data/backup.db
+chmod 600 biwenger-backup.db
+```
+
+It holds in plain text the Biwenger token you renew with `/token`: treat the copy as a secret. To
+restore it:
+
+```bash
+docker compose down
+docker run --rm --user root -v biwenger-agent_biwenger_data:/data -v "$PWD:/backup:ro" biwenger-agent:latest \
+  sh -c 'cp /backup/biwenger-backup.db /data/biwenger.db && chown 10001:10001 /data/biwenger.db && chmod 600 /data/biwenger.db'
+docker compose up -d
+```
+
+(`docker volume ls` shows the name of the volume, usually `biwenger-agent_biwenger_data`.)
+
+## If something fails
+
+- **It doesn't start, or doesn't answer:** `docker compose logs --tail 50` and
+  `docker compose run --rm app python main.py --check`.
+- **"Your Biwenger token has expired" on Telegram:** send `/token <new_token>` to the bot. The
+  message itself says how to get it.
+- **"Old version" from Biwenger:** the agent reads the new number from the web and carries on. If it
+  ever can't, put it in `BIWENGER_APP_VERSION` (it's in the address of the web's files:
+  `cdn.biwenger.com/app/vXXX/`).
+- **It can't use the database** when updating from a version older than 1.0.0: see below.
+
+## If your logs were ever shared: rotate the bot token
+
+Before 1.0.0, `docker logs` kept the Telegram bot token in plain text (it was inside the URL of some
+errors). Now it is masked with `***`, but if you ever copied, pasted or uploaded those logs, that
+token is lost:
+
+1. In Telegram, **@BotFather** → `/revoke` → choose your bot. The old token stops working and you get
+   a new one.
+2. Put it in `TELEGRAM_BOT_TOKEN` in the `.env`.
+3. `docker compose up -d --force-recreate`. Recreating the container also deletes its old log.
+
+If the Biwenger password or token show up in those logs, change them too (new password in Biwenger,
+or a new token with `/token`).
+
+## Updating from a version older than 1.0.0 (only once)
+
+Those versions ran as root and the `biwenger_data` volume belongs to root. The bot now runs as user
+10001, so the volume has to change hands once:
+
+```bash
 docker compose build
 docker compose down
-
-# 3. Comprueba el nombre del volumen (normalmente biwenger-agent_biwenger_data).
-docker volume ls | grep biwenger_data
-
-# 4. Pasa el volumen al usuario del bot y ciérralo a los demás (con la propia imagen del bot,
-#    sin descargar nada).
+docker volume ls | grep biwenger_data    # usually biwenger-agent_biwenger_data
 docker run --rm --user root -v biwenger-agent_biwenger_data:/data biwenger-agent:latest \
   sh -c 'chown -R 10001:10001 /data && chmod -R u=rwX,go= /data'
-
-# 5. Revisa el .env: DRY_RUN y, si quieres, AUTO_CLAUSE_MAX_PER_DAY (ver .env.example).
-# 6. Arranca y mira que va bien.
 docker compose up -d
-docker compose logs -f
 ```
 
-Si te saltas el paso 4, el bot no puede escribir en la BD y falla al arrancar
-(`unable to open database file` o `attempt to write a readonly database`): haz el paso 4 y
-`docker compose up -d` otra vez. Una instalación nueva no lo necesita: Docker crea el volumen
-ya con el dueño bueno.
-
-Tras actualizar:
-
-- Los botones de confirmar de mensajes viejos ya no hacen nada (ahora cada confirmación es
-  de un solo uso y caduca a los 10 minutos): pide la acción otra vez.
-- Las auto-pujas que marcaste con la versión anterior se quitan solas (te avisa el bot),
-  porque no estaban atadas a un mercado concreto. Márcalas otra vez si aún las quieres.
-- La BD recibe sola las tablas y columnas nuevas al arrancar.
-
-## Si tus logs se han compartido: rota el token del bot
-
-`docker logs` guardaba en claro el token del bot de Telegram (iba dentro de la URL de
-algunos errores). Ahora se tapa con `***`, pero si alguna vez has copiado, pegado o subido
-esos logs, ese token hay que darlo por perdido:
-
-1. En Telegram, **@BotFather** → `/revoke` → elige tu bot. El token viejo deja de valer y te
-   da uno nuevo.
-2. Pon el nuevo en `TELEGRAM_BOT_TOKEN` del `.env`.
-3. `docker compose up -d --force-recreate`. Recrear el contenedor también borra su log
-   viejo (el que tenía el token).
-
-Si en esos logs aparece la contraseña o el token de Biwenger, cámbialos también (contraseña
-nueva en Biwenger; o un token nuevo con `/token`).
-
----
-
-## Operación
-
-```bash
-docker compose logs -f              # ver logs en vivo
-docker compose restart              # reiniciar tras cambiar el .env
-docker compose down                 # parar el agente
-docker compose up -d --build        # actualizar tras cambiar el código
-```
-
-Los logs rotan solos: como mucho 3 archivos de 10 MB (`logging` en `docker-compose.yml`).
-
-**Backup del histórico:** la BD SQLite vive en el volumen `biwenger_data`. Si quieres
-incluirla en tus copias de seguridad, el archivo está dentro del volumen Docker
-(`/var/lib/docker/volumes/biwenger-agent_biwenger_data/_data/biwenger.db`). Ojo: guarda en
-claro el token de Biwenger que renuevas con `/token`, así que trata la copia como un secreto
-(el archivo ya es solo de su dueño, 0600).
-
-## Cuándo pasar a pujas reales
-
-Cuando el agente lleve unos días avisándote bien y confíes en sus sugerencias,
-validamos las acciones de escritura con una puja pequeña real y, si va fino,
-cambiamos `DRY_RUN=false`. Hasta entonces, el agente no toca tu cuenta.
+If you skip it, the bot can't write to the database and says so when it starts. A new install
+doesn't need it.
