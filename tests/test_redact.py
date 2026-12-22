@@ -10,7 +10,7 @@ import pytest
 import requests
 
 import bot.telegram_bot as telegram
-from core.redact import RedactSecretsFilter, describe_error, redact, register_secret
+from core.redact import RedactSecretsFilter, describe_error, explain_error, redact, register_secret
 
 BOT_TOKEN = "123456789:AAEfakeTokenForTestsOnly_abcdefghijk"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJh"
@@ -67,6 +67,35 @@ def test_describe_error_has_no_url():
     resp.url = f"https://api.telegram.org/bot{BOT_TOKEN}/getUpdates"
     exc = requests.HTTPError(f"409 Client Error: Conflict for url: {resp.url}", response=resp)
     assert describe_error(exc) == "HTTPError 409"
+
+
+def _http_error(status: int, body: str) -> requests.HTTPError:
+    resp = requests.Response()
+    resp.status_code, resp._content = status, body.encode()
+    return requests.HTTPError(f"{status} Client Error for url: https://biwenger.as.com/x", response=resp)
+
+
+@pytest.mark.parametrize("exc, text", [
+    # Biwenger dice por qué lo rechaza: eso es lo que ayuda.
+    (_http_error(400, '{"status": 400, "message": "Not enough", "userMessage": "No tienes saldo."}'),
+     "Biwenger dice «No tienes saldo.»"),
+    (_http_error(403, '{"status": 403, "message": "Invalid user"}'), "Biwenger dice «Invalid user»"),
+    (_http_error(502, "<html>Bad gateway</html>"), "Biwenger no responde bien (HTTPError 502)"),
+    (_http_error(400, "[]"), "Biwenger no responde bien (HTTPError 400)"),
+    (requests.ConnectionError("HTTPSConnectionPool(host='x', port=443): Max retries exceeded"),
+     "Biwenger no responde bien (ConnectionError)"),
+    (ValueError("tu liga no permite subir cláusulas."), "tu liga no permite subir cláusulas"),
+    (KeyError(), "KeyError"),
+])
+def test_errors_are_explained_in_plain_words(exc, text):
+    assert explain_error(exc) == text
+
+
+def test_explained_errors_have_no_secrets():
+    register_secret("contraseña-secreta")
+    for exc in (RuntimeError("falló con contraseña-secreta"),
+                _http_error(400, '{"userMessage": "mal: contraseña-secreta"}')):
+        assert "secreta" not in explain_error(exc)
 
 
 def test_get_updates_errors_do_not_carry_the_token(monkeypatch):

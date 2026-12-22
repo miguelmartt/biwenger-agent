@@ -38,7 +38,7 @@ from bidding.valuation import bid_levels, spendable
 from config.settings import settings
 from core import services
 from core.client import BiwengerClient
-from core.redact import describe_error, redact
+from core.redact import describe_error, explain_error
 
 logger = logging.getLogger(__name__)
 
@@ -372,7 +372,7 @@ def _execute(client: BiwengerClient, a) -> str:
             return "Acción desconocida."
     except Exception as exc:  # noqa: BLE001
         logger.warning("Error ejecutando la acción %s (%s)", a.mode, describe_error(exc))
-        return (f"⚠️ No se pudo completar: {redact(str(exc))}.\nNo lo repito solo: mira en Biwenger si "
+        return (f"⚠️ No se pudo completar: {explain_error(exc)}.\nNo lo repito solo: mira en Biwenger si "
                 f"ha llegado a hacerse y, si no, vuelve a pedirlo.")
 
     if settings.dry_run:

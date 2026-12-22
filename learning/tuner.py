@@ -129,8 +129,8 @@ def learning_status() -> str:
     if result is None:
         return ("🧠 Aún no tengo predicciones con las que compararme. Guardo las de cada jornada antes de "
                 "que empiece y las miro cuando termina.")
-    lines = [f"🧠 Cuánto acierto: {result.samples} predicciones de {result.rounds} "
-             f"jornada{'s' if result.rounds != 1 else ''}",
+    lines = [f"🧠 Cuánto acierto: {result.samples} predicci{'ones' if result.samples != 1 else 'ón'} de "
+             f"{result.rounds} jornada{'s' if result.rounds != 1 else ''}",
              f"  Error típico: {_es(result.error)} puntos por jugador"]
     if result.reference is not None and result.error_same is not None:
         gap = (result.reference - result.error_same) / result.reference * 100 if result.reference else 0.0

@@ -7,7 +7,7 @@ Está repartido para que un cambio en la API de Biwenger se arregle en un solo s
   core/client.py       tu equipo, el mercado, los rivales y las escrituras
 
 Las escrituras mandan lo mismo que la app web (v632, diciembre de 2026), leído de su propio código.
-De ellas, la única que se ha visto funcionar en una liga real es la puja en el mercado libre.
+La única que se ha visto funcionar en una liga real, con la versión 1.0, es la puja en el mercado libre.
 """
 from __future__ import annotations
 

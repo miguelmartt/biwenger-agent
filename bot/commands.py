@@ -15,7 +15,7 @@ from bot.telegram_bot import Html, grid
 from config.settings import settings
 from core import services
 from core.client import BiwengerClient
-from core.redact import redact
+from core.redact import explain_error
 
 logger = logging.getLogger(__name__)
 
@@ -263,4 +263,4 @@ def handle_command(text: str, client: BiwengerClient):
         return handler(client)
     except Exception as exc:
         logger.exception("Error ejecutando %s", cmd)
-        return f"Ups, algo ha fallado ejecutando {cmd}: {redact(str(exc)) or type(exc).__name__}", None
+        return f"Ups, algo ha fallado ejecutando {cmd}: {explain_error(exc)}", None
