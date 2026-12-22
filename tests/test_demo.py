@@ -107,9 +107,35 @@ def test_evaluate(monkeypatch, capsys):
     assert "Aún no tengo predicciones" in capsys.readouterr().out
 
 
-def test_without_an_account_it_does_not_start(caplog):
+def test_without_account_nor_telegram_it_does_not_start(caplog):
     assert main.run_agent() == 2
     assert "--demo" in caplog.text and "BIWENGER_TOKEN" in caplog.text
+
+
+def test_without_account_it_can_be_given_from_the_chat(monkeypatch):
+    """Con el bot de Telegram listo arranca igual, para poder mandarle el token con /token."""
+    import bot.polling
+    import bot.telegram_bot
+    import config.settings
+    import scheduler.jobs
+
+    sent, started = [], []
+    ready = dataclasses.replace(config.settings.settings, telegram_bot_token="1:prueba", telegram_chat_id="1")
+    monkeypatch.setattr(config.settings, "settings", ready)
+    monkeypatch.setattr(bot.telegram_bot, "send_message", lambda text, buttons=None: sent.append(text) or True)
+    monkeypatch.setattr(bot.polling, "run_polling", lambda: started.append("bot"))
+    monkeypatch.setattr(scheduler.jobs, "build_scheduler",
+                        lambda: type("S", (), {"start": lambda self: started.append("trabajos")})())
+    assert main.run_agent() == 0
+    assert len(sent) == 1 and "/token" in sent[0]
+    assert sorted(started) == ["bot", "trabajos"]
+
+
+def test_unusable_database_is_explained_without_a_traceback(tmp_path):
+    missing = (tmp_path / "no" / "existe" / "x.db").as_posix()
+    done = _run("--evaluate", DATABASE_URL=f"sqlite:///{missing}")
+    assert done.returncode == 2
+    assert "DATABASE_URL" in done.stderr and "Traceback" not in done.stderr
 
 
 # --------------------------------------------------------------------------- #

@@ -103,6 +103,15 @@ class BiwengerTokenExpired(RuntimeError):
     """El token manual (login social) ha caducado y no hay forma de re-loguear solo."""
 
 
+NO_ACCOUNT = ("Falta tu cuenta de Biwenger en el .env: BIWENGER_EMAIL y BIWENGER_PASSWORD o, si entras con Google, "
+              "Facebook o Apple, BIWENGER_TOKEN.")
+
+
+def has_account() -> bool:
+    """¿Hay con qué entrar en Biwenger? Vale el .env o un token guardado con /token."""
+    return bool((settings.biwenger_email and settings.biwenger_password) or BiwengerSession._active_token())
+
+
 def _old_version(resp) -> bool:
     """Biwenger responde 400 «Old version» cuando la X-Version ya no vale."""
     return resp.status_code == 400 and "version" in (resp.text or "").lower()
@@ -302,6 +311,8 @@ class BiwengerSession:
             if self._manual_token and (not self._league_id or not self._team_id):
                 self._resolve_context()
             return
+        if not has_account():
+            raise BiwengerTokenExpired(NO_ACCOUNT)
         self.login()
 
     def _request(self, method: str, url: str, **kwargs):

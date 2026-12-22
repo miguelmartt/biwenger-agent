@@ -16,6 +16,7 @@ from typing import cast
 
 from sqlalchemy import Boolean, DateTime, Float, Integer, String, create_engine, inspect, text, update
 from sqlalchemy.engine import CursorResult, Result, make_url
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -582,9 +583,17 @@ def _restrict_db_file() -> None:
         logger.warning("No he podido restringir los permisos de la BD (%s)", type(exc).__name__)
 
 
+class DatabaseUnavailable(RuntimeError):
+    """La base de datos no se puede abrir o no se puede escribir en ella."""
+
+
 def init_db() -> None:
-    Base.metadata.create_all(engine)
-    _add_missing_columns()
+    try:
+        Base.metadata.create_all(engine)
+        _add_missing_columns()
+    except OperationalError as exc:
+        raise DatabaseUnavailable(f"no puedo usar la base de datos {engine.url.database} ({exc.orig}). Mira "
+                                  "DATABASE_URL y los permisos de su carpeta.") from exc
     _restrict_db_file()
 
 

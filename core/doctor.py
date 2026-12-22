@@ -12,7 +12,7 @@ from core import __version__
 from core.client import BiwengerClient
 from core.models import TeamState
 from core.redact import describe_error, redact
-from data.db import engine, init_db
+from data.db import DatabaseUnavailable, engine, init_db
 
 OK, WARN, BAD = "✅", "⚠️ ", "❌"
 
@@ -36,9 +36,8 @@ def _check_mode() -> bool:
 def _check_database() -> bool:
     try:
         init_db()
-    except Exception as exc:  # noqa: BLE001
-        return _say(BAD, f"Base de datos: no puedo escribir en {engine.url.database} ({type(exc).__name__}). "
-                         "Mira DATABASE_URL y los permisos de la carpeta.")
+    except DatabaseUnavailable as exc:
+        return _say(BAD, f"Base de datos: {exc}")
     return _say(OK, f"Base de datos: {engine.url.database or 'en memoria'}")
 
 

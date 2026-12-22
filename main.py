@@ -49,18 +49,21 @@ def run_once() -> None:
 
 def run_agent() -> int:
     from bot.polling import run_polling
+    from bot.telegram_bot import send_message
     from config.settings import settings
-    from data.db import get_setting, init_db
+    from core.session import NO_ACCOUNT, has_account
+    from data.db import init_db
     from scheduler.jobs import build_scheduler
 
     log = logging.getLogger("main")
     # Las tablas (y columnas nuevas) antes de que el bot lea nada de la BD.
     init_db()
-    has_password = settings.biwenger_email and settings.biwenger_password
-    if not (has_password or settings.biwenger_token or get_setting("biwenger_token")):
-        log.error("Falta tu cuenta de Biwenger en el .env (BIWENGER_EMAIL y BIWENGER_PASSWORD, o BIWENGER_TOKEN). "
-                  "Para probarlo sin cuenta: python main.py --demo")
-        return 2
+    if not has_account():
+        log.error("%s Para probarlo sin cuenta: python main.py --demo", NO_ACCOUNT)
+        if not (settings.telegram_bot_token and settings.telegram_chat_id):
+            return 2
+        # Con Telegram listo se puede acabar desde el chat.
+        send_message(f"👋 {NO_ACCOUNT} El token también me lo puedes mandar por aquí: /token <tu_token>")
     log.info("Agente Biwenger %s, en modo %s", __version__, "prueba" if settings.dry_run else "real")
     # Bot interactivo (comandos) en un hilo daemon + scheduler en el hilo principal.
     threading.Thread(target=run_polling, daemon=True, name="telegram-polling").start()
@@ -87,6 +90,16 @@ def main() -> int:
         return 0
 
     _setup_logging(logging.WARNING if args.check or args.evaluate else logging.INFO)
+    from data.db import DatabaseUnavailable
+
+    try:
+        return _run(args)
+    except DatabaseUnavailable as exc:
+        logging.getLogger("main").error("No arranco: %s", exc)
+        return 2
+
+
+def _run(args: argparse.Namespace) -> int:
     if args.check:
         from core.doctor import run_check
 
