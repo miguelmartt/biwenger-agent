@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from core.models import MarketListing, Player, Position, TeamState
+import pytest
+
+from core.models import MarketListing, Player, Position, RivalSquad, TeamState
 from core.services import collect_rival_moves, daily_digest, differentials_message, rival_moves
 from data.db import detect_rival_moves, init_db
 
@@ -58,11 +60,10 @@ class _Client:
         return [MarketListing(player_id=p.id, price=p.price,
                               until=datetime.now(UTC), seller_id=None) for p in self._market]
 
-    def get_league_managers(self):
-        return [{"id": mid, "name": info["name"]} for mid, info in self._rivals.items()]
-
-    def get_manager_clauses(self, user_id):
-        return {pid: {"clause": None, "buy_price": None} for pid in self._rivals[user_id]["players"]}
+    def get_rival_squads(self):
+        return [RivalSquad(mid, info["name"], None if info["players"] is None else
+                           {pid: {"clause": None, "buy_price": None} for pid in info["players"]})
+                for mid, info in self._rivals.items()]
 
 
 def test_differentials_finds_yours_and_free_gems():
@@ -79,6 +80,15 @@ def test_differentials_finds_yours_and_free_gems():
     assert "MiJoya" in out          # tuyo y único
     assert "GemaLibre" in out       # libre que nadie tiene
     assert "Compartido" not in out  # lo tienen los rivales
+
+
+def test_differentials_do_not_guess_when_a_squad_is_missing():
+    # Con una plantilla sin leer, sus jugadores parecerían libres.
+    client = _Client([_p(1, "MiJoya", last_season=228)], [], {10: {"name": "R1", "players": None}})
+    with pytest.raises(RuntimeError, match="todos tus rivales"):
+        differentials_message(client)
+    init_db()
+    assert rival_moves(client) == []
 
 
 def test_rival_moves_service_names_players():

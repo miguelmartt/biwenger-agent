@@ -39,13 +39,16 @@ class _Client:
         self.rival_owns = True
         self.my_clause = 3_000_000
         self.my_price = 2_000_000
+        self.stale_price = 0
         self.i_own = True
         self.cost_per_euro = 1
         self.locked_until = 0
         self.writes: list[tuple] = []
 
-    def get_player(self, pid):
-        return type("P", (), {"name": f"Jugador {pid}", "price": self.my_price})()
+    def get_player(self, pid, fresh=False):
+        # La copia pública puede ir por detrás: antes de vender hay que pedir el valor de ahora.
+        price = self.my_price if fresh else self.stale_price or self.my_price
+        return type("P", (), {"name": f"Jugador {pid}", "price": price})()
 
     def get_market(self):
         if not self.listed:
@@ -264,7 +267,7 @@ def test_snipe_goes_through_confirmation_and_binds_the_listing():
 def test_sell_price_changed_since_asked():
     client = _Client()
     _, buttons = handle_callback(f"ask:s:{PID}:{client.my_price}", client)
-    client.my_price = 2_500_000
+    client.my_price, client.stale_price = 2_500_000, 2_000_000
     text, _ = handle_callback(_data(buttons, "do:")[0], client)
     assert "valor de mercado" in text and client.writes == []
 

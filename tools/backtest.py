@@ -36,7 +36,7 @@ PAUSE = 1.5       # segundos entre peticiones
 
 def download(folder: Path, limit: int, score_id: int | None) -> int:
     """Guarda el detalle de los jugadores que falten. Devuelve el sistema de puntuación usado."""
-    from core.client import API_BASE, COMPETITION, BiwengerClient
+    from core.client import COMPETITION, PUBLIC_BASE, BiwengerClient
 
     client = BiwengerClient()
     score_id = score_id or client.get_league_rules().score_id
@@ -47,7 +47,7 @@ def download(folder: Path, limit: int, score_id: int | None) -> int:
         path = folder / f"{player.id}.json"
         if path.exists():
             continue
-        data = client._request("GET", f"{API_BASE}/players/{COMPETITION}/{player.id}",
+        data = client._request("GET", f"{PUBLIC_BASE}/players/{COMPETITION}/{player.id}",
                                params={"lang": "es", "fields": FIELDS})["data"]
         path.write_text(json.dumps(data), encoding="utf-8")
         time.sleep(PAUSE)

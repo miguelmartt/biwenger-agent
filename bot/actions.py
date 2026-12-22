@@ -334,14 +334,14 @@ def _changed(client: BiwengerClient, a) -> str | None:
                     return (f"tu saldo ({_fmt(team.balance)}€) menos el colchón ({_fmt(margin)}€) no cubre "
                             f"la subida ({_fmt(cost)}€).")
             else:
-                price = client.get_player(a.player_id).price
+                price = client.get_player(a.player_id, fresh=True).price
                 if price != a.ref_price:
                     return f"el valor de mercado de {name} ha cambiado de {_fmt(a.ref_price or 0)}€ a {_fmt(price)}€."
         else:
             return "es una acción que no conozco."
     except Exception as exc:  # noqa: BLE001
         logger.warning("No pude revalidar la acción %s (%s)", a.mode, describe_error(exc))
-        return f"no he podido comprobar en Biwenger que nada haya cambiado ({type(exc).__name__})."
+        return f"no he podido comprobar en Biwenger que nada haya cambiado ({explain_error(exc)})."
     return None
 
 

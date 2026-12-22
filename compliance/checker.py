@@ -79,16 +79,9 @@ def check_low_clauses(client, catalog, rules) -> list[str]:
     max_per_manager = getattr(rules, "CLAUSE_MAX_PER_MANAGER", 0)
 
     found: list[tuple[int, str]] = []  # (hueco, texto) global, para ordenar
-    for m in client.get_league_managers():
-        try:
-            clauses = client.get_manager_clauses(m["id"])
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Sin cláusulas de %s: %s", m.get("name"), exc)
-            if rate_limited(exc):
-                break
-            continue
+    for rival in client.get_rival_squads():
         manager_hits: list[tuple[int, str]] = []
-        for pid, info in clauses.items():
+        for pid, info in (rival.players or {}).items():
             player = catalog.get(int(pid))
             clause = info.get("clause")
             if player is None or not clause:
@@ -98,7 +91,7 @@ def check_low_clauses(client, catalog, rules) -> list[str]:
             if gap <= 0 or gap < min_gap:  # cumple o el hueco es pequeño -> ignora
                 continue
             manager_hits.append((gap,
-                f"{m['name']}: {player.name} con cláusula {_fmt(clause)}€ "
+                f"{rival.name}: {player.name} con cláusula {_fmt(clause)}€ "
                 f"(mínimo del reglamento {_fmt(req)}€)"))
         manager_hits.sort(key=lambda x: x[0], reverse=True)
         if max_per_manager:
@@ -217,7 +210,9 @@ def punishment_report(client, catalog) -> str | None:
         return None
     try:
         scores = client.get_round_manager_scores(round_id)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
+        if rate_limited(exc):
+            raise
         logger.warning("Zona de castigo sin puntos: %s", exc)
         return None
     penalties = compute_punishment(scores, fines)
@@ -239,6 +234,8 @@ def compliance_lines(client, catalog) -> list[str]:
     for check in (check_low_clauses, check_expensive_captains, check_club_limit):
         try:
             lines.extend(check(client, catalog, rules))
-        except Exception as exc:  # noqa: BLE001 - un chequeo no debe tumbar el resto
+        except Exception as exc:
+            if rate_limited(exc):
+                raise
             logger.warning("Chequeo de reglamento falló (%s): %s", check.__name__, exc)
     return lines

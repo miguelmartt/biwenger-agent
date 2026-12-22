@@ -24,7 +24,7 @@ def _dry_run(monkeypatch):
 class _FakeClient:
     """Cliente falso. Las acciones son no-op (como en DRY_RUN real)."""
 
-    def get_player(self, pid):
+    def get_player(self, pid, fresh=False):
         class _P:
             name = f"Jugador {pid}"
             price = 2_000_000

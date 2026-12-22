@@ -11,7 +11,7 @@ from tenacity import wait_none
 from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
 
 import core.session
-from core.client import BiwengerAuthError, BiwengerClient, BiwengerTokenExpired
+from core.client import BiwengerAuthError, BiwengerClient, BiwengerRateLimited, BiwengerTokenExpired
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +24,7 @@ class _Resp:
         self.status_code = status
         self._payload = payload if payload is not None else {"data": {"ok": True}}
         self.text = text
+        self.headers = {}
         self.content = b"x"
 
     def json(self):
@@ -135,10 +136,11 @@ def test_without_an_account_biwenger_is_not_asked():
     assert posts == []
 
 
-@pytest.mark.parametrize("status", [400, 401, 403, 429])
-def test_login_with_client_error_is_tried_once(status):
+@pytest.mark.parametrize("status, error", [(400, BiwengerAuthError), (401, BiwengerAuthError),
+                                           (403, BiwengerAuthError), (429, BiwengerRateLimited)])
+def test_login_with_client_error_is_tried_once(status, error):
     client, posts = _login_client([_Resp(status, text="Invalid credentials")])
-    with pytest.raises(BiwengerAuthError):
+    with pytest.raises(error):
         client.login()
     assert len(posts) == 1
 

@@ -10,7 +10,7 @@ from compliance.checker import (
     compute_punishment,
     required_min_clause,
 )
-from core.models import Player, Position
+from core.models import Player, Position, RivalSquad
 from core.rules import LeagueRules, SpecialRole
 
 RULES = SimpleNamespace(
@@ -54,8 +54,8 @@ class _Client:
     def get_league_managers(self):
         return self._managers
 
-    def get_manager_clauses(self, user_id):
-        return self._clauses.get(user_id, {})
+    def get_rival_squads(self):
+        return [RivalSquad(m["id"], m["name"], self._clauses.get(m["id"], {})) for m in self._managers]
 
     def get_manager_lineup(self, user_id):
         return self._lineups.get(user_id)

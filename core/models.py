@@ -156,6 +156,14 @@ class TeamState:
 
 
 @dataclass
+class RivalSquad:
+    """La plantilla de un rival. `players` es None si no se ha podido leer."""
+    id: int
+    name: str
+    players: dict[int, dict] | None  # id -> {clause, buy_price, locked_until}
+
+
+@dataclass
 class Fixture:
     """Un partido de la jornada, con la dificultad que Biwenger da a cada equipo
     (menor = más fácil = favorito) y el desglose de componentes (clasificación,
