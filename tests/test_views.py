@@ -69,7 +69,7 @@ def test_when_a_round_is_over_the_next_one_is_announced():
 
 STANDINGS = [
     {"id": 1, "name": "Los Galácticos", "points": 980, "position": 1, "me": False},
-    {"id": 2, "name": "Hustle Hard", "points": 946, "position": 2, "me": True},
+    {"id": 2, "name": "Mi Equipo FC", "points": 946, "position": 2, "me": True},
     {"id": 3, "name": "Rayo & Cía", "points": 940, "position": 3, "me": False},
 ]
 
@@ -95,7 +95,7 @@ class _Client:
         return self.players
 
     def get_my_team(self):
-        return TeamState(team_id=2, name="Hustle Hard", balance=1_690_000, player_ids=[1, 2])
+        return TeamState(team_id=2, name="Mi Equipo FC", balance=1_690_000, player_ids=[1, 2])
 
     def get_standings(self):
         return STANDINGS
@@ -109,7 +109,7 @@ class _Client:
 
 def test_standings_view_marks_me_and_escapes_names():
     text = views.standings_view(_Client())
-    assert "▶ 2 Hustle Hard" in text
+    assert "▶ 2 Mi Equipo FC" in text
     assert "Rayo &amp; Cía" in text and "Rayo & Cía" not in text
 
 

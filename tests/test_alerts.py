@@ -31,7 +31,7 @@ def test_clause_risk_detects_cheap_clause_on_good_player():
 
     catalog = {9002: _p(9002, "Crack", price=5_000_000, last_season=228)}
     team = TeamState(
-        team_id=1, name="Hustle Hard", balance=0, player_ids=[9002],
+        team_id=1, name="Mi Equipo FC", balance=0, player_ids=[9002],
         owned={9002: {"clause": 5_500_000}},  # cláusula baja (1.1x el precio) -> vulnerable
     )
 
