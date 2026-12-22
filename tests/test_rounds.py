@@ -13,6 +13,7 @@ import pytest
 import bot.telegram_bot
 import core.session
 from core.client import BiwengerClient, BiwengerVersionError, detect_app_version
+from core.rules import LeagueRules
 from data.db import get_setting, init_db
 
 COMPETITION = {
@@ -29,9 +30,10 @@ COMPETITION = {
 }
 
 
-def _client_with(data) -> BiwengerClient:
+def _client_with(data, rules: LeagueRules | None = None) -> BiwengerClient:
     client = BiwengerClient(app_version="631", league_id="1", team_id="2")
     client._competition_cache = (time.monotonic(), data)
+    client._rules_cache = (time.monotonic() + 3600, rules or LeagueRules(known=True))
     return client
 
 
@@ -41,13 +43,39 @@ def test_active_round_comes_from_active_events():
     assert client.get_current_round_id() == 4909
 
 
-def test_recent_round_before_kickoff_is_the_last_finished_one():
-    # Antes de que empiece la 11, la que tiene puntos es la 10 (no una aplazada).
-    assert _client_with(COMPETITION).get_recent_round_id(now_epoch=1_000) == 4900
+def _rounds(*rows) -> dict:
+    return {"activeEvents": [], "season": {"rounds": [
+        {"id": rid, "name": name, "status": status} for rid, name, status in rows]}}
 
 
-def test_recent_round_once_started_is_the_active_one():
-    assert _client_with(COMPETITION).get_recent_round_id(now_epoch=3_000) == 4909
+def test_recent_round_is_the_last_one_with_all_its_parts_played():
+    # La 8 se queda a medias hasta que se juega su parte aplazada, semanas después: entonces es la
+    # última en completarse, aunque su id y su número sean anteriores.
+    rows = [(4907, "Jornada 7", "finished"), (4908, "Jornada 8", "finished"), (4913, "Jornada 9", "finished")]
+    assert _client_with(_rounds(*rows, (5202, "Jornada 8 (aplazada)", "pending"))).get_recent_round_id() == 4913
+    played = _client_with(_rounds(*rows, (5202, "Jornada 8 (aplazada)", "finished")))
+    assert played.get_recent_round_id() == 4908
+    assert played.get_round_info(5202).id == 4908 and played.get_round_info(4908).part_ids == (4908, 5202)
+
+
+def test_each_part_is_a_round_of_its_own_if_the_league_divides_them():
+    data = _rounds((4908, "Jornada 8", "finished"), (5202, "Jornada 8 (aplazada)", "finished"))
+    client = _client_with(data, LeagueRules(known=True, divided_rounds=True))
+    assert [r.id for r in client.get_league_rounds()] == [4908, 5202]
+    assert client.get_recent_round_id() == 5202
+
+
+def test_no_recent_round_before_the_season_starts():
+    assert _client_with(_rounds((4899, "Jornada 1", "pending"))).get_recent_round_id() is None
+
+
+def test_lineup_round_is_not_the_postponed_part_of_another():
+    # Mientras se juega el partido aplazado de la 8 cuenta el once de entonces, no el de ahora.
+    data = _rounds((4908, "Jornada 8", "finished"), (5202, "Jornada 8 (aplazada)", "active"))
+    data["activeEvents"] = [{"type": "round", "id": 5202, "games": []}]
+    assert _client_with(data).get_lineup_round() is None
+    assert _client_with(data, LeagueRules(known=True, divided_rounds=True)).get_lineup_round()["id"] == 5202
+    assert _client_with(COMPETITION).get_lineup_round()["id"] == 4909
 
 
 def test_round_number_reads_the_name_not_the_id():
@@ -66,11 +94,15 @@ def test_round_points_read_the_round_from_the_match():
         {"match": {"round": {"id": 4907, "name": "Jornada 9"}}, "points": {"1": 14, "5": 13}},
         {"match": {"round": {"id": 4908, "name": "Jornada 10"}}, "points": {"1": 2, "5": 4}},
     ]
-    client = _client_with(COMPETITION)
-    client._request = lambda method, url, **kwargs: {"data": {"name": "Baena", "reports": reports}}
-
-    assert client.get_round_player_points(4907, [19547]) == {19547: {"name": "Baena", "points": 14}}
+    data = {"data": {"name": "Baena", "reports": reports}}
+    client = _client_with(COMPETITION)  # puntuación 5 (media de AS y SofaScore), la de serie
+    client._request = lambda method, url, **kwargs: data
+    assert client.get_round_player_points(4907, [19547]) == {19547: {"name": "Baena", "points": 13}}
     assert client.get_round_player_points(4909, [19547]) == {19547: {"name": "Baena", "points": None}}
+
+    client = _client_with(COMPETITION, LeagueRules(known=True, score_id=1))  # una liga que puntúa con AS
+    client._request = lambda method, url, **kwargs: data
+    assert client.get_round_player_points(4907, [19547]) == {19547: {"name": "Baena", "points": 14}}
 
 
 class _Resp:

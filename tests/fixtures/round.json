@@ -1,0 +1,681 @@
+{
+ "status": 200,
+ "data": {
+  "id": 517,
+  "name": "Jornada 17",
+  "short": "J17",
+  "status": "active",
+  "scoreID": 5,
+  "games": [
+   {
+    "id": 9001,
+    "date": 1797685200,
+    "status": "finished",
+    "home": {
+     "id": 1,
+     "name": "Club 1",
+     "slug": "club-1",
+     "score": 4,
+     "reports": [
+      {
+       "player": {
+        "id": 101,
+        "name": "Jugador 101",
+        "slug": "jugador-101",
+        "position": 4,
+        "altPositions": [
+         3
+        ]
+       },
+       "events": [
+        {
+         "type": 1,
+         "period": "firstTime",
+         "metadata": 34
+        },
+        {
+         "type": 4,
+         "period": "secondTime",
+         "metadata": 73
+        }
+       ],
+       "points": 9,
+       "altPositions": {
+        "3": {
+         "points": 11
+        }
+       }
+      },
+      {
+       "player": {
+        "id": 102,
+        "name": "Jugador 102",
+        "slug": "jugador-102",
+        "position": 3
+       },
+       "events": [
+        {
+         "type": 5,
+         "period": "secondTime",
+         "metadata": 73
+        },
+        {
+         "type": 1,
+         "period": "secondTime",
+         "metadata": 83
+        },
+        {
+         "type": 3,
+         "period": "secondTime",
+         "metadata": 90
+        }
+       ],
+       "points": 14
+      },
+      {
+       "player": {
+        "id": 103,
+        "name": "Jugador 103",
+        "slug": "jugador-103",
+        "position": 4
+       },
+       "events": [
+        {
+         "type": 5,
+         "period": "secondTime",
+         "metadata": 85
+        },
+        {
+         "type": 1,
+         "period": "secondTime",
+         "metadata": 90
+        }
+       ],
+       "points": 7
+      },
+      {
+       "player": {
+        "id": 104,
+        "name": "Jugador 104",
+        "slug": "jugador-104",
+        "position": 4
+       },
+       "events": [
+        {
+         "type": 1,
+         "period": "firstTime",
+         "metadata": 14
+        },
+        {
+         "type": 4,
+         "period": "secondTime",
+         "metadata": 66
+        }
+       ],
+       "points": 8
+      }
+     ]
+    },
+    "away": {
+     "id": 2,
+     "name": "Club 2",
+     "slug": "club-2",
+     "score": 0,
+     "reports": [
+      {
+       "player": {
+        "id": 105,
+        "name": "Jugador 105",
+        "slug": "jugador-105",
+        "position": 4,
+        "altPositions": [
+         3
+        ]
+       },
+       "events": [
+        {
+         "type": 6,
+         "period": "secondTime",
+         "metadata": 61
+        },
+        {
+         "type": 4,
+         "period": "secondTime",
+         "metadata": 75
+        }
+       ],
+       "points": 1,
+       "altPositions": {
+        "3": {
+         "points": 4
+        }
+       }
+      },
+      {
+       "player": {
+        "id": 106,
+        "name": "Jugador 106",
+        "slug": "jugador-106",
+        "position": 3,
+        "altPositions": [
+         4
+        ]
+       },
+       "events": [
+        {
+         "type": 4,
+         "period": "secondTime",
+         "metadata": 58
+        }
+       ],
+       "points": 1,
+       "altPositions": {
+        "4": {
+         "points": 3
+        }
+       }
+      },
+      {
+       "player": {
+        "id": 107,
+        "name": "Jugador 107",
+        "slug": "jugador-107",
+        "position": 4,
+        "altPositions": [
+         3
+        ]
+       },
+       "events": [
+        {
+         "type": 4,
+         "period": "secondTime",
+         "metadata": 45
+        }
+       ],
+       "points": 6,
+       "altPositions": {
+        "3": {
+         "points": 2
+        }
+       }
+      },
+      {
+       "player": {
+        "id": 108,
+        "name": "Jugador 108",
+        "slug": "jugador-108",
+        "position": 2
+       },
+       "events": [
+        {
+         "type": 5,
+         "period": "secondTime",
+         "metadata": 45
+        }
+       ],
+       "points": -3
+      }
+     ]
+    },
+    "location": "Estadio"
+   },
+   {
+    "id": 9002,
+    "date": 1797693300,
+    "status": "finished",
+    "home": {
+     "id": 3,
+     "name": "Club 3",
+     "slug": "club-3",
+     "score": 0,
+     "reports": [
+      {
+       "player": {
+        "id": 109,
+        "name": "Jugador 109",
+        "slug": "jugador-109",
+        "position": 3,
+        "altPositions": [
+         2
+        ]
+       },
+       "events": [
+        {
+         "type": 5,
+         "period": "secondTime",
+         "metadata": 64
+        }
+       ],
+       "points": -1,
+       "altPositions": {
+        "2": {
+         "points": 2
+        }
+       }
+      },
+      {
+       "player": {
+        "id": 110,
+        "name": "Jugador 110",
+        "slug": "jugador-110",
+        "position": 2,
+        "altPositions": [
+         3
+        ]
+       },
+       "events": [
+        {
+         "type": 5,
+         "period": "secondTime",
+         "metadata": 75
+        }
+       ],
+       "points": -1,
+       "altPositions": {
+        "3": {
+         "points": 3
+        }
+       }
+      },
+      {
+       "player": {
+        "id": 111,
+        "name": "Jugador 111",
+        "slug": "jugador-111",
+        "position": 4,
+        "altPositions": [
+         3
+        ]
+       },
+       "events": [
+        {
+         "type": 5,
+         "period": "secondTime",
+         "metadata": 57
+        }
+       ],
+       "points": 4,
+       "altPositions": {
+        "3": {
+         "points": 2
+        }
+       }
+      },
+      {
+       "player": {
+        "id": 112,
+        "name": "Jugador 112",
+        "slug": "jugador-112",
+        "position": 2,
+        "altPositions": [
+         3
+        ]
+       },
+       "events": [
+        {
+         "type": 4,
+         "period": "secondTime",
+         "metadata": 75
+        }
+       ],
+       "points": 1,
+       "altPositions": {
+        "3": {
+         "points": 2
+        }
+       }
+      }
+     ]
+    },
+    "away": {
+     "id": 4,
+     "name": "Club 4",
+     "slug": "club-4",
+     "score": 2,
+     "reports": [
+      {
+       "player": {
+        "id": 113,
+        "name": "Jugador 113",
+        "slug": "jugador-113",
+        "position": 4
+       },
+       "events": [
+        {
+         "type": 1,
+         "period": "firstTime",
+         "metadata": 9
+        },
+        {
+         "type": 4,
+         "period": "secondTime",
+         "metadata": 80
+        }
+       ],
+       "points": 12
+      },
+      {
+       "player": {
+        "id": 114,
+        "name": "Jugador 114",
+        "slug": "jugador-114",
+        "position": 4,
+        "altPositions": [
+         3
+        ]
+       },
+       "events": [
+        {
+         "type": 5,
+         "period": "secondTime",
+         "metadata": 80
+        }
+       ],
+       "points": 5,
+       "altPositions": {
+        "3": {
+         "points": 3
+        }
+       }
+      },
+      {
+       "player": {
+        "id": 115,
+        "name": "Jugador 115",
+        "slug": "jugador-115",
+        "position": 4,
+        "altPositions": [
+         2,
+         3
+        ]
+       },
+       "events": [
+        {
+         "type": 5,
+         "period": "secondTime",
+         "metadata": 73
+        }
+       ],
+       "points": -2,
+       "altPositions": {
+        "2": {
+         "points": 2
+        },
+        "3": {
+         "points": 2
+        }
+       }
+      },
+      {
+       "player": {
+        "id": 116,
+        "name": "Jugador 116",
+        "slug": "jugador-116",
+        "position": 3,
+        "altPositions": [
+         4
+        ]
+       },
+       "events": [
+        {
+         "type": 4,
+         "period": "secondTime",
+         "metadata": 80
+        }
+       ],
+       "points": 10,
+       "altPositions": {
+        "4": {
+         "points": 9
+        }
+       }
+      }
+     ]
+    },
+    "location": "Estadio"
+   }
+  ],
+  "season": {
+   "id": "2027",
+   "name": "Temporada 2026/2027",
+   "slug": "2026-2027",
+   "rounds": [
+    {
+     "id": 510,
+     "name": "Jornada 10",
+     "short": "J10",
+     "status": "finished"
+    },
+    {
+     "id": 520,
+     "name": "Jornada 8 (aplazada)",
+     "short": "J8",
+     "part": 2,
+     "status": "finished"
+    },
+    {
+     "id": 516,
+     "name": "Jornada 16",
+     "short": "J16",
+     "status": "finished"
+    },
+    {
+     "id": 517,
+     "name": "Jornada 17",
+     "short": "J17",
+     "status": "active"
+    },
+    {
+     "id": 518,
+     "name": "Jornada 18",
+     "short": "J18",
+     "status": "pending"
+    }
+   ]
+  },
+  "next": {
+   "id": 518,
+   "name": "Jornada 18",
+   "games": [
+    {
+     "id": 9003,
+     "date": 1798902900,
+     "status": "pending",
+     "home": {
+      "id": 5,
+      "name": "Club 5",
+      "slug": "club-5",
+      "score": null,
+      "difficulty": {
+       "rating": 44,
+       "standings": [
+        39,
+        35
+       ],
+       "homeAway": [
+        34,
+        20
+       ],
+       "form": [
+        67,
+        25
+       ],
+       "goalDiff": [
+        33,
+        20
+       ]
+      },
+      "record": {
+       "won": 2,
+       "lost": 8,
+       "tied": 7
+      }
+     },
+     "away": {
+      "id": 3,
+      "name": "Club 3",
+      "slug": "club-3",
+      "score": null,
+      "difficulty": {
+       "rating": 31,
+       "standings": [
+        23,
+        35
+       ],
+       "homeAway": [
+        59,
+        20
+       ],
+       "form": [
+        17,
+        25
+       ],
+       "goalDiff": [
+        35,
+        20
+       ]
+      },
+      "record": {
+       "won": 4,
+       "lost": 8,
+       "tied": 5
+      }
+     },
+     "location": "Estadio"
+    },
+    {
+     "id": 9004,
+     "date": 1798920000,
+     "status": "pending",
+     "home": {
+      "id": 4,
+      "name": "Club 4",
+      "slug": "club-4",
+      "score": null,
+      "difficulty": {
+       "rating": 92,
+       "standings": [
+        92,
+        35
+       ],
+       "homeAway": [
+        100,
+        20
+       ],
+       "form": [
+        81,
+        25
+       ],
+       "goalDiff": [
+        100,
+        20
+       ]
+      },
+      "record": {
+       "won": 5,
+       "lost": 6,
+       "tied": 6
+      }
+     },
+     "away": {
+      "id": 6,
+      "name": "Club 6",
+      "slug": "club-6",
+      "score": null,
+      "difficulty": {
+       "rating": 35,
+       "standings": [
+        34,
+        35
+       ],
+       "homeAway": [
+        33,
+        20
+       ],
+       "form": [
+        49,
+        25
+       ],
+       "goalDiff": [
+        22,
+        20
+       ]
+      },
+      "record": {
+       "won": 17,
+       "lost": 1,
+       "tied": 0
+      }
+     },
+     "location": "Estadio"
+    },
+    {
+     "id": 9005,
+     "date": 1798981200,
+     "status": "pending",
+     "home": {
+      "id": 7,
+      "name": "Club 7",
+      "slug": "club-7",
+      "score": null,
+      "difficulty": {
+       "rating": 57,
+       "standings": [
+        69,
+        35
+       ],
+       "homeAway": [
+        41,
+        20
+       ],
+       "form": [
+        61,
+        25
+       ],
+       "goalDiff": [
+        48,
+        20
+       ]
+      },
+      "record": {
+       "won": 8,
+       "lost": 6,
+       "tied": 3
+      }
+     },
+     "away": {
+      "id": 1,
+      "name": "Club 1",
+      "slug": "club-1",
+      "score": null,
+      "difficulty": {
+       "rating": 56,
+       "standings": [
+        59,
+        35
+       ],
+       "homeAway": [
+        47,
+        20
+       ],
+       "form": [
+        66,
+        25
+       ],
+       "goalDiff": [
+        46,
+        20
+       ]
+      },
+      "record": {
+       "won": 8,
+       "lost": 4,
+       "tied": 5
+      }
+     },
+     "location": "Estadio"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,27 @@
+{
+ "status": 200,
+ "data": {
+  "id": 12,
+  "name": "Mánager 12",
+  "clauseExecutionDisabledUntil": 0,
+  "players": [
+   {
+    "id": 111,
+    "owner": {
+     "date": 1790000000,
+     "price": 3000000,
+     "clause": 4500000
+    }
+   },
+   {
+    "id": 112,
+    "owner": {
+     "date": 1797700000,
+     "price": 900000,
+     "clause": 1800000,
+     "clauseLockedUntil": 1798300000
+    }
+   }
+  ]
+ }
+}

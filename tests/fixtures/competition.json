@@ -1,0 +1,867 @@
+{
+ "status": 200,
+ "data": {
+  "id": 1,
+  "name": "Primera División",
+  "slug": "la-liga",
+  "scoreID": 5,
+  "season": {
+   "id": "2027",
+   "name": "Temporada 2026/2027",
+   "slug": "2026-2027",
+   "rounds": [
+    {
+     "id": 510,
+     "name": "Jornada 10",
+     "short": "J10",
+     "status": "finished"
+    },
+    {
+     "id": 520,
+     "name": "Jornada 8 (aplazada)",
+     "short": "J8",
+     "part": 2,
+     "status": "finished"
+    },
+    {
+     "id": 516,
+     "name": "Jornada 16",
+     "short": "J16",
+     "status": "finished"
+    },
+    {
+     "id": 517,
+     "name": "Jornada 17",
+     "short": "J17",
+     "status": "active"
+    },
+    {
+     "id": 518,
+     "name": "Jornada 18",
+     "short": "J18",
+     "status": "pending"
+    }
+   ]
+  },
+  "activeEvents": [
+   {
+    "id": 517,
+    "name": "Jornada 17",
+    "short": "J17",
+    "status": "active",
+    "end": 1797955200,
+    "type": "round",
+    "games": [
+     {
+      "id": 9001,
+      "date": 1797685200,
+      "status": "finished",
+      "home": {
+       "id": 1,
+       "name": "Club 1",
+       "slug": "club-1",
+       "score": 4
+      },
+      "away": {
+       "id": 2,
+       "name": "Club 2",
+       "slug": "club-2",
+       "score": 0
+      }
+     },
+     {
+      "id": 9002,
+      "date": 1797693300,
+      "status": "finished",
+      "home": {
+       "id": 3,
+       "name": "Club 3",
+       "slug": "club-3",
+       "score": 0
+      },
+      "away": {
+       "id": 4,
+       "name": "Club 4",
+       "slug": "club-4",
+       "score": 2
+      }
+     }
+    ],
+    "pool": {
+     "id": 1
+    }
+   }
+  ],
+  "players": {
+   "101": {
+    "id": 101,
+    "name": "Jugador 101",
+    "slug": "jugador-101",
+    "teamID": 1,
+    "position": 4,
+    "altPositions": [
+     3
+    ],
+    "price": 4170000,
+    "fantasyPrice": 47000000,
+    "number": 11,
+    "status": "ok",
+    "priceIncrement": 170000,
+    "fitness": [
+     10,
+     5,
+     17,
+     10,
+     0
+    ],
+    "points": 50,
+    "playedHome": 6,
+    "playedAway": 4,
+    "pointsHome": 34,
+    "pointsAway": 16,
+    "pointsLastSeason": 98
+   },
+   "102": {
+    "id": 102,
+    "name": "Jugador 102",
+    "slug": "jugador-102",
+    "teamID": 1,
+    "position": 3,
+    "price": 1660000,
+    "fantasyPrice": 30000000,
+    "number": 8,
+    "status": "ok",
+    "priceIncrement": 120000,
+    "fitness": [
+     12,
+     3,
+     8,
+     2,
+     6
+    ],
+    "points": 53,
+    "playedHome": 6,
+    "playedAway": 6,
+    "pointsHome": 38,
+    "pointsAway": 15,
+    "pointsLastSeason": null
+   },
+   "104": {
+    "id": 104,
+    "name": "Jugador 104",
+    "slug": "jugador-104",
+    "teamID": 1,
+    "position": 4,
+    "price": 1170000,
+    "fantasyPrice": 33000000,
+    "number": 9,
+    "status": "ok",
+    "priceIncrement": 30000,
+    "fitness": [
+     8,
+     null,
+     2,
+     null,
+     2
+    ],
+    "points": 52,
+    "playedHome": 9,
+    "playedAway": 6,
+    "pointsHome": 31,
+    "pointsAway": 21,
+    "pointsLastSeason": null
+   },
+   "105": {
+    "id": 105,
+    "name": "Jugador 105",
+    "slug": "jugador-105",
+    "teamID": 2,
+    "position": 4,
+    "altPositions": [
+     3
+    ],
+    "price": 7390000,
+    "fantasyPrice": 32000000,
+    "number": 10,
+    "status": "sanctioned",
+    "priceIncrement": 50000,
+    "statusInfo": "Motivo de la baja.",
+    "fitness": [
+     4,
+     10,
+     6,
+     8,
+     11
+    ],
+    "points": 105,
+    "playedHome": 8,
+    "playedAway": 9,
+    "pointsHome": 63,
+    "pointsAway": 42,
+    "pointsLastSeason": null,
+    "statusChange": 1797717611
+   },
+   "106": {
+    "id": 106,
+    "name": "Jugador 106",
+    "slug": "jugador-106",
+    "teamID": 2,
+    "position": 3,
+    "altPositions": [
+     4
+    ],
+    "price": 4850000,
+    "fantasyPrice": 44000000,
+    "number": 20,
+    "status": "ok",
+    "priceIncrement": 40000,
+    "fitness": [
+     3,
+     3,
+     15,
+     3,
+     8
+    ],
+    "points": 77,
+    "playedHome": 8,
+    "playedAway": 9,
+    "pointsHome": 49,
+    "pointsAway": 28,
+    "pointsLastSeason": null
+   },
+   "107": {
+    "id": 107,
+    "name": "Jugador 107",
+    "slug": "jugador-107",
+    "teamID": 2,
+    "position": 4,
+    "altPositions": [
+     3
+    ],
+    "price": 2910000,
+    "fantasyPrice": 22000000,
+    "number": 19,
+    "status": "ok",
+    "priceIncrement": -30000,
+    "fitness": [
+     2,
+     7,
+     4,
+     1,
+     8
+    ],
+    "points": 52,
+    "playedHome": 5,
+    "playedAway": 6,
+    "pointsHome": 24,
+    "pointsAway": 28,
+    "pointsLastSeason": 12
+   },
+   "108": {
+    "id": 108,
+    "name": "Jugador 108",
+    "slug": "jugador-108",
+    "teamID": 2,
+    "position": 2,
+    "price": 180000,
+    "fantasyPrice": 27000000,
+    "number": 3,
+    "status": "ok",
+    "priceIncrement": 0,
+    "fitness": [
+     1,
+     3,
+     4,
+     null,
+     "doubt"
+    ],
+    "points": 13,
+    "playedHome": 3,
+    "playedAway": 7,
+    "pointsHome": 6,
+    "pointsAway": 7,
+    "pointsLastSeason": null
+   },
+   "109": {
+    "id": 109,
+    "name": "Jugador 109",
+    "slug": "jugador-109",
+    "teamID": 3,
+    "position": 3,
+    "altPositions": [
+     2
+    ],
+    "price": 3740000,
+    "fantasyPrice": 31000000,
+    "number": 18,
+    "status": "warned",
+    "priceIncrement": -90000,
+    "fitness": [
+     2,
+     3,
+     10,
+     6,
+     4
+    ],
+    "points": 71,
+    "playedHome": 9,
+    "playedAway": 8,
+    "pointsHome": 33,
+    "pointsAway": 38,
+    "pointsLastSeason": 125
+   },
+   "110": {
+    "id": 110,
+    "name": "Jugador 110",
+    "slug": "jugador-110",
+    "teamID": 3,
+    "position": 2,
+    "altPositions": [
+     3
+    ],
+    "price": 340000,
+    "fantasyPrice": 17000000,
+    "number": 21,
+    "status": "ok",
+    "priceIncrement": 0,
+    "fitness": [
+     3,
+     "doubt",
+     "doubt",
+     "doubt",
+     "doubt"
+    ],
+    "points": 20,
+    "playedHome": 7,
+    "playedAway": 4,
+    "pointsHome": 16,
+    "pointsAway": 4,
+    "pointsLastSeason": 64
+   },
+   "111": {
+    "id": 111,
+    "name": "Jugador 111",
+    "slug": "jugador-111",
+    "teamID": 3,
+    "position": 4,
+    "altPositions": [
+     3
+    ],
+    "price": 1180000,
+    "fantasyPrice": 15000000,
+    "number": 27,
+    "status": "ok",
+    "priceIncrement": -20000,
+    "fitness": [
+     2,
+     null,
+     null,
+     7,
+     "doubt"
+    ],
+    "points": 49,
+    "playedHome": 7,
+    "playedAway": 4,
+    "pointsHome": 27,
+    "pointsAway": 22,
+    "pointsLastSeason": null
+   },
+   "112": {
+    "id": 112,
+    "name": "Jugador 112",
+    "slug": "jugador-112",
+    "teamID": 3,
+    "position": 2,
+    "altPositions": [
+     3
+    ],
+    "price": 1530000,
+    "fantasyPrice": 29000000,
+    "number": 14,
+    "status": "ok",
+    "priceIncrement": -30000,
+    "fitness": [
+     2,
+     4,
+     4,
+     4,
+     "sanctioned"
+    ],
+    "points": 43,
+    "playedHome": 8,
+    "playedAway": 6,
+    "pointsHome": 18,
+    "pointsAway": 25,
+    "pointsLastSeason": 108
+   },
+   "113": {
+    "id": 113,
+    "name": "Jugador 113",
+    "slug": "jugador-113",
+    "teamID": 4,
+    "position": 4,
+    "price": 8330000,
+    "fantasyPrice": 38000000,
+    "number": 9,
+    "status": "ok",
+    "priceIncrement": 170000,
+    "fitness": [
+     12,
+     7,
+     11,
+     3,
+     10
+    ],
+    "points": 116,
+    "playedHome": 8,
+    "playedAway": 9,
+    "pointsHome": 41,
+    "pointsAway": 75,
+    "pointsLastSeason": 157
+   },
+   "114": {
+    "id": 114,
+    "name": "Jugador 114",
+    "slug": "jugador-114",
+    "teamID": 4,
+    "position": 4,
+    "altPositions": [
+     3
+    ],
+    "price": 610000,
+    "fantasyPrice": 28000000,
+    "number": 11,
+    "status": "ok",
+    "priceIncrement": -10000,
+    "fitness": [
+     3,
+     null,
+     3,
+     null,
+     3
+    ],
+    "points": 28,
+    "playedHome": 4,
+    "playedAway": 6,
+    "pointsHome": 11,
+    "pointsAway": 17,
+    "pointsLastSeason": 136
+   },
+   "115": {
+    "id": 115,
+    "name": "Jugador 115",
+    "slug": "jugador-115",
+    "teamID": 4,
+    "position": 4,
+    "altPositions": [
+     2,
+     3
+    ],
+    "price": 2020000,
+    "fantasyPrice": 20000000,
+    "number": 36,
+    "status": "ok",
+    "priceIncrement": -130000,
+    "fitness": [
+     2,
+     3,
+     4,
+     3,
+     6
+    ],
+    "points": 28,
+    "playedHome": 3,
+    "playedAway": 4,
+    "pointsHome": 10,
+    "pointsAway": 18,
+    "pointsLastSeason": null
+   },
+   "116": {
+    "id": 116,
+    "name": "Jugador 116",
+    "slug": "jugador-116",
+    "teamID": 4,
+    "position": 3,
+    "altPositions": [
+     4
+    ],
+    "price": 3240000,
+    "fantasyPrice": 17000000,
+    "number": 28,
+    "status": "warned",
+    "priceIncrement": 80000,
+    "fitness": [
+     9,
+     14,
+     7,
+     2,
+     2
+    ],
+    "points": 83,
+    "playedHome": 8,
+    "playedAway": 9,
+    "pointsHome": 40,
+    "pointsAway": 43,
+    "pointsLastSeason": null
+   },
+   "117": {
+    "id": 117,
+    "name": "Jugador 117",
+    "slug": "jugador-117",
+    "teamID": 8,
+    "position": 3,
+    "price": 150000,
+    "fantasyPrice": 16000000,
+    "number": 35,
+    "status": "injured",
+    "priceIncrement": 0,
+    "statusInfo": "Motivo de la baja.",
+    "fitness": [
+     "injured",
+     "injured",
+     "injured",
+     "injured",
+     "injured"
+    ],
+    "points": 0,
+    "playedHome": 0,
+    "playedAway": 0,
+    "pointsHome": 0,
+    "pointsAway": 0,
+    "pointsLastSeason": null,
+    "statusChange": 1786960800
+   },
+   "118": {
+    "id": 118,
+    "name": "Jugador 118",
+    "slug": "jugador-118",
+    "teamID": 9,
+    "position": 4,
+    "altPositions": [
+     2,
+     3
+    ],
+    "price": 1160000,
+    "fantasyPrice": 24000000,
+    "number": 21,
+    "status": "sanctioned",
+    "priceIncrement": -10000,
+    "statusInfo": "Motivo de la baja.",
+    "fitness": [
+     8,
+     3,
+     3,
+     5,
+     3
+    ],
+    "points": 62,
+    "playedHome": 9,
+    "playedAway": 8,
+    "pointsHome": 31,
+    "pointsAway": 31,
+    "pointsLastSeason": 109,
+    "statusChange": 1797796801
+   },
+   "119": {
+    "id": 119,
+    "name": "Jugador 119",
+    "slug": "jugador-119",
+    "teamID": 10,
+    "position": 1,
+    "price": 560000,
+    "fantasyPrice": 17000000,
+    "number": 13,
+    "status": "doubt",
+    "priceIncrement": -10000,
+    "statusInfo": "Motivo de la baja.",
+    "fitness": [
+     "doubt",
+     "doubt",
+     "doubt",
+     "injured",
+     "injured"
+    ],
+    "points": 25,
+    "playedHome": 3,
+    "playedAway": 3,
+    "pointsHome": 12,
+    "pointsAway": 13,
+    "pointsLastSeason": 14,
+    "statusChange": 1797710406
+   },
+   "120": {
+    "id": 120,
+    "name": "Jugador 120",
+    "slug": "jugador-120",
+    "teamID": 5,
+    "position": 2,
+    "price": 4370000,
+    "fantasyPrice": 32000000,
+    "number": 4,
+    "status": "warned",
+    "priceIncrement": 40000,
+    "fitness": [
+     5,
+     7,
+     7,
+     3,
+     7
+    ],
+    "points": 91,
+    "playedHome": 7,
+    "playedAway": 8,
+    "pointsHome": 48,
+    "pointsAway": 43,
+    "pointsLastSeason": 164
+   },
+   "121": {
+    "id": 121,
+    "name": "Jugador 121",
+    "slug": "jugador-121",
+    "teamID": 11,
+    "position": 1,
+    "price": 2510000,
+    "fantasyPrice": 40000000,
+    "number": 1,
+    "status": "ok",
+    "priceIncrement": 10000,
+    "fitness": [
+     4,
+     9,
+     2,
+     2,
+     -4
+    ],
+    "points": 71,
+    "playedHome": 9,
+    "playedAway": 8,
+    "pointsHome": 35,
+    "pointsAway": 36,
+    "pointsLastSeason": 162
+   }
+  },
+  "teams": {
+   "1": {
+    "id": 1,
+    "name": "Club 1",
+    "slug": "club-1",
+    "nextGames": [
+     {
+      "id": 9005,
+      "date": 1798981200,
+      "home": {
+       "id": 7
+      },
+      "away": {
+       "id": 1
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "2": {
+    "id": 2,
+    "name": "Club 2",
+    "slug": "club-2",
+    "nextGames": [
+     {
+      "id": 9102,
+      "date": 1798997400,
+      "home": {
+       "id": 2
+      },
+      "away": {
+       "id": 99
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "3": {
+    "id": 3,
+    "name": "Club 3",
+    "slug": "club-3",
+    "nextGames": [
+     {
+      "id": 9003,
+      "date": 1798902900,
+      "home": {
+       "id": 5
+      },
+      "away": {
+       "id": 3
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "4": {
+    "id": 4,
+    "name": "Club 4",
+    "slug": "club-4",
+    "nextGames": [
+     {
+      "id": 9004,
+      "date": 1798920000,
+      "home": {
+       "id": 4
+      },
+      "away": {
+       "id": 6
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "5": {
+    "id": 5,
+    "name": "Club 5",
+    "slug": "club-5",
+    "nextGames": [
+     {
+      "id": 9003,
+      "date": 1798902900,
+      "home": {
+       "id": 5
+      },
+      "away": {
+       "id": 3
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "6": {
+    "id": 6,
+    "name": "Club 6",
+    "slug": "club-6",
+    "nextGames": [
+     {
+      "id": 9004,
+      "date": 1798920000,
+      "home": {
+       "id": 4
+      },
+      "away": {
+       "id": 6
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "7": {
+    "id": 7,
+    "name": "Club 7",
+    "slug": "club-7",
+    "nextGames": [
+     {
+      "id": 9005,
+      "date": 1798981200,
+      "home": {
+       "id": 7
+      },
+      "away": {
+       "id": 1
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "8": {
+    "id": 8,
+    "name": "Club 8",
+    "slug": "club-8",
+    "nextGames": [
+     {
+      "id": 9108,
+      "date": 1798997400,
+      "home": {
+       "id": 8
+      },
+      "away": {
+       "id": 99
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "9": {
+    "id": 9,
+    "name": "Club 9",
+    "slug": "club-9",
+    "nextGames": [
+     {
+      "id": 9109,
+      "date": 1799092800,
+      "home": {
+       "id": 99
+      },
+      "away": {
+       "id": 9
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "10": {
+    "id": 10,
+    "name": "Club 10",
+    "slug": "club-10",
+    "nextGames": [
+     {
+      "id": 9110,
+      "date": 1798911000,
+      "home": {
+       "id": 11
+      },
+      "away": {
+       "id": 10
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   },
+   "11": {
+    "id": 11,
+    "name": "Club 11",
+    "slug": "club-11",
+    "nextGames": [
+     {
+      "id": 9111,
+      "date": 1798911000,
+      "home": {
+       "id": 11
+      },
+      "away": {
+       "id": 10
+      },
+      "round": {
+       "id": 518
+      }
+     }
+    ]
+   }
+  },
+  "update": 1798005610
+ }
+}

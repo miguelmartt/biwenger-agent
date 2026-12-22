@@ -1,0 +1,99 @@
+{
+ "status": 200,
+ "data": {
+  "round": {
+   "id": 517
+  },
+  "league": {
+   "id": 1,
+   "name": "Liga de prueba",
+   "settings": {
+    "lineupCaptain": true,
+    "lineupCaptainMaxValue": 9,
+    "lineupCaptainPositions": 0,
+    "lineupStriker": true,
+    "lineupStrikerMaxValue": 0,
+    "lineupStrikerPositions": 0,
+    "lineupAllowExtra": true,
+    "lineupMultiPos": true,
+    "lineupMaxClubPlayers": 4,
+    "clause": "steal",
+    "clauseIncrement": 1,
+    "splitRound": "end"
+   },
+   "standings": [
+    {
+     "id": 11,
+     "name": "Mánager 11",
+     "points": 640,
+     "position": 1,
+     "teamValue": 60000000,
+     "lineup": {
+      "type": "4-4-2",
+      "captain": {
+       "id": 101
+      },
+      "striker": {
+       "id": 109
+      },
+      "date": 1797680000,
+      "players": [
+       105,
+       101,
+       102,
+       103,
+       104,
+       106,
+       107,
+       108,
+       109,
+       110,
+       null
+      ],
+      "discarded": [],
+      "count": true
+     }
+    },
+    {
+     "id": 12,
+     "name": "Mánager 12",
+     "points": 622,
+     "position": 2,
+     "teamValue": 60000000,
+     "lineup": {
+      "type": "4-4-2",
+      "captain": {
+       "id": 103
+      },
+      "striker": {
+       "id": 110
+      },
+      "date": 1797680000,
+      "players": [
+       101,
+       102,
+       103,
+       104,
+       106,
+       107,
+       108,
+       109,
+       110,
+       null,
+       111
+      ],
+      "discarded": [],
+      "count": true
+     }
+    },
+    {
+     "id": 13,
+     "name": "Mánager 13",
+     "points": 598,
+     "position": 3,
+     "teamValue": 60000000
+    }
+   ]
+  }
+ }
+}
