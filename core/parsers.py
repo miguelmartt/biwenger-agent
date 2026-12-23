@@ -112,6 +112,12 @@ def _team_fixtures(teams: dict, weeks: int,
     return result
 
 
+def own_games(rnd: dict | None) -> list[dict]:
+    """Los partidos de esa parte de la jornada. Si se juega en varias, Biwenger manda con cada una los de
+    todas y en `round` dice de cuál es cada partido; cuando no lo dice, es de la que se ha pedido."""
+    return [g for g in (rnd or {}).get("games") or [] if ref_id(g.get("round")) in (None, ref_id(rnd))]
+
+
 def first_kickoff(rnd: dict | None) -> int:
     """Cuándo empieza el primer partido de una jornada (epoch); 0 si no se sabe."""
     return min((int(g["date"]) for g in (rnd or {}).get("games") or [] if g.get("date")), default=0)
@@ -141,7 +147,7 @@ def round_fixtures(rnd: dict | None) -> list[Fixture]:
 
 def fixtures_from_rounds(rounds: list[dict], names: dict[int, str],
                          weeks: int) -> dict[int, list[UpcomingFixture]]:
-    """Los próximos partidos de cada equipo a partir de las jornadas que vienen, en orden. Los que
+    """Los próximos partidos de cada equipo a partir de las jornadas que vienen, por fecha. Los que
     ya se han jugado, se están jugando o no tienen fecha no cuentan."""
     result: dict[int, list[UpcomingFixture]] = {}
     seen: set[int] = set()
@@ -152,7 +158,7 @@ def fixtures_from_rounds(rounds: list[dict], names: dict[int, str],
             seen.add(game.get("id"))
             for side, other in (("home", "away"), ("away", "home")):
                 team_id, rival = ref_id(game.get(side)), game.get(other) or {}
-                if team_id is None or len(result.get(team_id, [])) >= weeks:
+                if team_id is None:
                     continue
                 result.setdefault(team_id, []).append(UpcomingFixture(
                     opponent=rival.get("name") or names.get(ref_id(rival) or 0, "?"),
@@ -160,7 +166,8 @@ def fixtures_from_rounds(rounds: list[dict], names: dict[int, str],
                     difficulty=_game_rating(game, team_id, None),
                     date=int(game.get("date", 0) or 0),
                 ))
-    return result
+    # Con una jornada puede venir también el partido de otra de sus partes, que se juega semanas después.
+    return {team: sorted(run, key=lambda f: f.date or float("inf"))[:weeks] for team, run in result.items()}
 
 
 def _player_from_json(data: dict, score_id: int | None = None) -> Player:

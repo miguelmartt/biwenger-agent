@@ -183,8 +183,10 @@ La API no oficial cambia sin avisar, así que el agente está hecho para aguanta
   "Old version". El agente lee el número nuevo de biwenger.as.com, se queda con él (lo
   guarda en la base de datos) y te avisa por Telegram. `BIWENGER_APP_VERSION` del `.env`
   es solo el valor de partida.
-- **Jornadas.** Sigue el orden de la temporada, no el de los ids de las jornadas, y la parte
-  aplazada cuenta en la jornada a la que pertenece.
+- **Jornadas.** Sigue el orden de la temporada, no el de los ids de las jornadas. La parte
+  aplazada cuenta en la jornada a la que pertenece, con el once con el que la empezaste, así
+  que ese día los avisos en directo son de esos jugadores. Si tu liga divide las jornadas,
+  cada parte va aparte. Las demás opciones de Biwenger para lo aplazado no las distingue.
 - **Avisos de fallo.** Si un trabajo programado deja de funcionar te llega un mensaje
   cuando se rompe y otro cuando vuelve, nunca uno por ejecución. Si caduca el token, un
   único aviso para todos.

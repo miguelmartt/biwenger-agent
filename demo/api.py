@@ -60,14 +60,16 @@ class DemoApi:
     """Hace de `requests.Session` para el cliente. `writes` guarda las escrituras que recibe.
 
     `played` son las jornadas ya jugadas: con otro número sale la misma liga en otro momento de la
-    temporada. La siguiente empieza siempre mañana."""
+    temporada. La siguiente empieza siempre mañana; con `late_part`, lo que empieza mañana es la parte
+    aplazada de la 8, entre la 15 y la 16."""
 
     def __init__(self, now: float | None = None, league_type: str = "premium", settings: dict | None = None,
-                 played: int = PLAYED, seed: int = 17) -> None:
+                 played: int = PLAYED, seed: int = 17, late_part: bool = False) -> None:
         self.headers: dict[str, str] = {}
         self.rng = random.Random(seed)
         self.now = int(now or time.time())
-        self.played = played
+        self.played = 15 if late_part else played
+        self.late_part = late_part
         self.league_type = league_type
         self.settings = {**SETTINGS, **(settings or {})}
         self.writes: list[tuple[str, str, dict | None, dict | None]] = []
@@ -115,7 +117,7 @@ class DemoApi:
             half = [(teams[i], teams[-1 - i]) for i in range(len(teams) // 2)]
             pairs.append([(b, a) if (n + i) % 2 else (a, b) for i, (a, b) in enumerate(half)])
             teams.insert(1, teams.pop())
-        first = self._kickoff()
+        first = self._kickoff() + (2 * DAY if self.late_part else 0)
         self.rounds: list[dict] = []
         for n, games in enumerate(pairs, start=1):
             start = first + (n - self.played - 1) * 7 * DAY
@@ -128,7 +130,8 @@ class DemoApi:
             game.update(date=start + 2 * i * HOUR, round=5108)
         self.rounds.insert(15, {"id": 5108, "name": "Jornada 8 (aplazada)", "short": "J8", "number": 8, "part": 2,
                                 "start": start, "games": delayed})
-        self.active = next(r for r in self.rounds if r["number"] == self.played + 1)
+        self.active = self.rounds[15] if self.late_part else next(
+            r for r in self.rounds if r["number"] == self.played + 1)
         for r in self.rounds:
             r["status"] = "finished" if r["start"] < self.active["start"] else "pending"
 
@@ -215,14 +218,20 @@ class DemoApi:
         self.totals: dict[int, dict[int, int]] = {}
         running = dict.fromkeys(self.managers, 0)
         for r in (r for r in self.rounds if r["status"] == "finished"):
+            # Una jornada partida se reparte al acabar la última parte, con el once de la primera y sumada ahí.
+            main, *late = self._parts(r)
+            complete = all(part["status"] == "finished" for part in (main, *late))
             for m in self.managers:
-                self.lineups[(r["id"], m)] = self._pick(m, r)
-                running[m] += self._score(r, self.lineups[(r["id"], m)]) if r.get("part") != 2 else 0
+                self.lineups[(r["id"], m)] = self.lineups.get((main["id"], m)) or self._pick(m, r)
+                running[m] += self._score(r, self.lineups[(r["id"], m)]) if r is main and complete else 0
             self.totals[r["id"]] = dict(running)
         self.my_lineup = dict(self.lineups[(self._finished()[-1]["id"], MY_TEAM)])
 
     def _finished(self) -> list[dict]:
         return [r for r in self.rounds if r["status"] == "finished"]
+
+    def _parts(self, r: dict) -> list[dict]:
+        return [other for other in self.rounds if other["number"] == r["number"]]
 
     def _pick(self, manager: int, r: dict) -> dict:
         """Un 4-4-2 razonable, con algún despiste."""
@@ -260,6 +269,15 @@ class DemoApi:
                  (("standings", 3, .35), ("homeAway", -4, .2), ("form", 5, .25), ("goalDiff", -2, .2))}
         return {"rating": round(value, 1), **parts}
 
+    def _all_games(self, r: dict, **kwargs) -> list[dict]:
+        """Los partidos de una jornada. Si se juega en varias partes, los de todas, y en `round` dice de
+        cuál es cada uno."""
+        parts = self._parts(r)
+        return [{**self._game_json(game, **kwargs), **(
+            {"round": {"id": part["id"], "name": part["name"], "short": part["short"], "part": number}}
+            if len(parts) > 1 else {})}
+            for number, part in enumerate(parts, start=1) for game in part["games"]]
+
     def _game_json(self, game: dict, full: bool = False, difficulty: bool = False) -> dict:
         out = {"id": game["id"], "date": game["date"], "status": "finished" if game["score"] else "pending"}
         for i, (side, other) in enumerate((("home", "away"), ("away", "home"))):
@@ -295,7 +313,9 @@ class DemoApi:
                 "playedHome": sum(rep["home"] for rep in played), "playedAway": sum(not rep["home"] for rep in played),
                 **({"altPositions": p["alt"]} if p["alt"] else {}),
             }
-        next_game = {team: game for game in self.active["games"] for team in (game["home"], game["away"])}
+        left = [game for r in self.rounds if r["status"] == "pending" for game in r["games"]]
+        next_game = {team: game for game in sorted(left, key=lambda g: -g["date"])  # se queda el más cercano
+                     for team in (game["home"], game["away"])}
         return {
             "scoreID": 5,
             "season": {"id": "2027", "rounds": [
@@ -303,13 +323,12 @@ class DemoApi:
             "activeEvents": [] if self.between_rounds else [{
                 "id": self.active["id"], "name": self.active["name"], "short": self.active["short"], "type": "round",
                 "status": self.active["status"], "end": self.active["start"] + 4 * DAY,
-                "games": [self._game_json(g, difficulty=self.active["status"] == "pending")
-                          for g in self.active["games"]],
+                "games": self._all_games(self.active, difficulty=self.active["status"] == "pending"),
             }],
             "players": players,
             "teams": {str(t): {"id": t, "name": CLUBS[t - 1], "slug": f"club-{t}", "nextGames": [
                 {"id": g["id"], "date": g["date"], "home": {"id": g["home"]}, "away": {"id": g["away"]},
-                 "round": {"id": self.active["id"]}} for g in [next_game[t]] if t in next_game]}
+                 "round": {"id": g["round"]}} for g in [next_game.get(t)] if g]}
                 for t in self.strength},
         }
 
@@ -318,9 +337,8 @@ class DemoApi:
         if index is None:
             return None
         r = self.rounds[index]
-        games = [g for other in self.rounds if other["number"] == r["number"] for g in other["games"]]
         out = {"id": r["id"], "name": r["name"], "short": r["short"], "status": r["status"], "scoreID": 5,
-               "games": [self._game_json(g, full=True) for g in games]}
+               "games": self._all_games(r, full=True)}
         if index + 1 < len(self.rounds):
             after = self.rounds[index + 1]
             out["next"] = {"id": after["id"], "name": after["name"], "games": [

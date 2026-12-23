@@ -46,7 +46,9 @@ class LeagueRules:
     max_per_club: int = 0               # 0 = sin límite
     clause_mode: str = CLAUSE_STEAL
     clause_increment: float = 1.0       # cuánto sube la cláusula por cada euro que pones
-    divided_rounds: bool = False        # ¿la parte aplazada de una jornada puntúa como otra jornada?
+    # Una jornada en varias partes: con «split» cada una puntúa como otra jornada, con su once. Con «end»
+    # (comprobado en una liga real) puntúa el once de la primera, y así se tratan las demás opciones.
+    divided_rounds: bool = False
 
     @property
     def clauses_payable(self) -> bool:

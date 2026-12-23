@@ -31,9 +31,10 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
 
 
-@pytest.mark.parametrize("played, between_rounds", [(1, False), (16, False), (16, True)])
-def test_every_command_answers(no_network, played, between_rounds):
-    api = DemoApi(played=played)
+@pytest.mark.parametrize("moment, between_rounds", [
+    ({"played": 1}, False), ({}, False), ({}, True), ({"late_part": True}, False)])
+def test_every_command_answers(no_network, moment, between_rounds):
+    api = DemoApi(**moment)
     api.between_rounds = between_rounds
     client = demo_client(api)
     for command in HANDLERS:

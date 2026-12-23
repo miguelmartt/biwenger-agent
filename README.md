@@ -183,8 +183,10 @@ The unofficial API changes without notice, so the agent is built to survive it:
   "Old version". The agent reads the new number from biwenger.as.com, keeps using it
   (it's stored in the database) and tells you on Telegram. `BIWENGER_APP_VERSION` in
   `.env` is only the starting value.
-- **Gameweeks.** It follows the order of the season, not the round ids, and a postponed
-  part counts in the gameweek it belongs to.
+- **Gameweeks.** It follows the order of the season, not the round ids. A postponed part
+  counts in the gameweek it belongs to, with the line-up you started it with, so that day
+  the live alerts are about those players. If your league splits gameweeks, each part goes
+  on its own. Biwenger's other options for postponed matches are not told apart.
 - **Failure alerts.** If a scheduled job stops working you get one message when it
   breaks and one when it recovers, never one per run. An expired token is a single
   alert for every job.

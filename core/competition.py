@@ -4,7 +4,9 @@ Tres cosas de la API de Biwenger que explican lo que hay aquí (comprobadas en d
 
   - Una jornada se puede jugar en varias partes («Jornada 8» y, semanas después, «Jornada 8
     (aplazada)»), cada una con su id, y los ids no van en orden cronológico: el orden bueno es el
-    de `season.rounds`. Que cada parte puntúe aparte o no lo decide cada liga.
+    de `season.rounds`. Que cada parte puntúe aparte o no lo decide cada liga (ver core/rules.py).
+    Si no, todas puntúan con el once de la primera, y ahí suma la clasificación los puntos de la
+    jornada entera. Con cada parte llegan los partidos de todas (ver `own_games`).
   - La dificultad de los partidos viene en `activeEvents` mientras la jornada no ha empezado (al
     empezar, Biwenger la quita); la de las siguientes, solo dentro de la jornada anterior (`next`).
   - Los puntos por jugador de `rounds/la-liga/{id}` cambian de una petición a otra, así que no se
@@ -29,6 +31,7 @@ from core.parsers import (
     _team_name_by_id,
     first_kickoff,
     fixtures_from_rounds,
+    own_games,
     parse_lineup,
     ref_id,
     report_points,
@@ -52,8 +55,8 @@ SCHEDULE_TTL = 30 * 60
 # Desde que empieza un partido, el rato en que puede haber novedades.
 LIVE_WINDOW = int(2.5 * 3600)
 GOAL_EVENTS = (1, 2)  # gol y gol de penalti
-# Con menos partidos que estos no es una jornada entera, sino la parte aplazada de otra.
-WHOLE_ROUND = 5
+# Los partidos de una jornada entera. Con menos, algún equipo no juega: para él cuenta la siguiente.
+WHOLE_ROUND = 10
 
 
 def _round_number(name) -> int:
@@ -124,7 +127,18 @@ class CompetitionApi(BiwengerSession):
     def _active_event(self) -> dict | None:
         """La jornada que Biwenger da por activa. Al acabar una no da ninguna, hasta que activa la otra."""
         events = self._competition_data().get("activeEvents") or []
-        return next((e for e in events if e.get("type") == "round"), None)
+        active = next((e for e in events if e.get("type") == "round"), None)
+        return self._with_its_games(active) if active else None
+
+    def _with_its_games(self, rnd: dict) -> dict:
+        """La jornada sin los partidos de sus otras partes. Con la primera se quedan todos, porque tu once
+        vale para la jornada entera, salvo que la liga las divida."""
+        games = own_games(rnd)
+        if len(games) == len(rnd.get("games") or []):
+            return rnd
+        info = self.get_round_info(ref_id(rnd))
+        first_of_many = info is not None and info.id == ref_id(rnd) and len(info.part_ids) > 1
+        return rnd if first_of_many else {**rnd, "games": games}
 
     def get_active_round(self) -> dict | None:
         """La jornada de LaLiga que se está jugando o, entre dos, la que viene: {id, name, games}."""
@@ -201,7 +215,7 @@ class CompetitionApi(BiwengerSession):
         `weeks` enteras sin empezar."""
         active = self._active_event()
         started = first_kickoff(active) <= time.time()  # a unos equipos ya no les cuenta: hace falta otra
-        whole = len((active or {}).get("games") or []) >= WHOLE_ROUND
+        whole = len(own_games(active)) >= WHOLE_ROUND
         missing = weeks if started or not whole else weeks - 1
         return ([active] if active else []) + (self._following_rounds(active, started, missing) if missing else [])
 
@@ -298,7 +312,7 @@ class CompetitionApi(BiwengerSession):
             return []
         mine = {int(pid) for pid in my_player_ids}
         events: list[LivePlayerEvent] = []
-        for report in _reports(self._round_data(round_id)):
+        for report in _reports(self._with_its_games(self._round_data(round_id))):
             player = report.get("player") or {}
             if ref_id(player) not in mine:
                 continue
@@ -389,7 +403,7 @@ class CompetitionApi(BiwengerSession):
     def get_round_details(self, round_id: int) -> tuple[list[dict], dict[int, dict]]:
         """(resultados, jugadores) de una jornada ya jugada, con una sola petición. De cada jugador,
         sus goles y los puntos que daba en otra posición: {id: {goals, alt}}."""
-        data = self._round_data(round_id)
+        data = self._with_its_games(self._round_data(round_id))
         results = []
         for g in data.get("games") or []:
             home, away = g.get("home") or {}, g.get("away") or {}

@@ -185,10 +185,10 @@ def _paths(value, path: str = "") -> dict[str, set[str]]:
 @pytest.mark.parametrize("path, name", [
     ("/account", "account"), ("/league", "league"), ("/user", "user"), ("/user/102", "rival"), ("/market", "market"),
     ("/competitions/la-liga/data", "competition"), ("/rounds/la-liga/5016", "round"),
-    ("/rounds/league/5016", "round_league"), ("/players/la-liga/{player}", "player"),
+    ("/rounds/la-liga/5108", "round"), ("/rounds/league/5016", "round_league"), ("/players/la-liga/{player}", "player"),
 ])
 def test_demo_league_answers_like_biwenger(path, name):
-    api = DemoApi()
+    api = DemoApi(played=15 if path.endswith("5108") else 16)  # la jornada pedida, la última que se ha jugado
     injured = next(p["id"] for p in api.players.values() if p["reports"][-1]["status"] == "injured")
     answer = api.request("GET", API_BASE + path.format(player=injured)).json()["data"]
     data = fixture(name)
@@ -196,6 +196,9 @@ def test_demo_league_answers_like_biwenger(path, name):
         # La jornada del fixture ya ha empezado y la de la liga ficticia no: los partidos por jugar
         # tienen la forma de los de `next`.
         data["activeEvents"][0]["games"] += fixture("round")["next"]["games"]
+    if path.endswith("5108"):  # de una jornada en varias partes, cada partido dice además de cuál es
+        for game in data["games"]:
+            game["round"] = {"id": 517, "name": "Jornada 17", "short": "J17", "part": 1}
     real = _paths(data)
     wrong = {key: kinds - real.get(key, set()) for key, kinds in _paths(answer).items()}
     assert {key: kinds for key, kinds in wrong.items() if kinds} == {}

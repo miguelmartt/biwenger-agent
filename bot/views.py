@@ -133,6 +133,13 @@ def round_status_line(active: dict | None, games: list[dict], now: float | None 
     return f"✅ <b>{name}</b> terminada"
 
 
+def _late_part_lines(client: BiwengerClient, active: dict | None) -> list[str]:
+    """Qué once cuenta cuando lo que toca es la parte aplazada de una jornada que ya empezó."""
+    if not active or client.get_lineup_round():
+        return []
+    return ["↩️ Para esta jornada vale el once con el que la empezaste, no el de ahora."]
+
+
 def _coming_lines(client: BiwengerClient, games: list[dict], now: float | None = None) -> list[str]:
     """Cuando ya se ha jugado todo, qué jornada viene después."""
     if not games or any(g.get("status") != "finished" for g in games):
@@ -245,12 +252,14 @@ def round_view(client: BiwengerClient, catalog: dict[int, Player] | None = None)
     if not active:
         return Html("📅 No hay jornada a la vista.")
     catalog = catalog if catalog is not None else client.get_all_players()
-    mine = services.enriched_squad(client, catalog)
+    late = _late_part_lines(client, active)
+    mine = (services._enrich(client, client.get_active_player_ids(), catalog) if late
+            else services.enriched_squad(client, catalog))
     by_team: dict[int, list[str]] = {}
     for p in mine:
         by_team.setdefault(p.team_id or 0, []).append(p.name)
 
-    out = [round_status_line(active, games), ""]
+    out = [round_status_line(active, games), *late, ""]
     for g in games:
         home, away = g.get("home") or {}, g.get("away") or {}
         if g.get("status") == "finished" and home.get("score") is not None:
@@ -265,7 +274,7 @@ def round_view(client: BiwengerClient, catalog: dict[int, Player] | None = None)
             out.append("   👤 " + ", ".join(esc(n) for n in yours))
     playing = {(g.get(side) or {}).get("id") for g in games for side in ("home", "away")}
     without = [p.name for p in mine if p.team_id not in playing]
-    if without:
+    if without and not late:  # los que faltan ya jugaron en otra parte
         out += ["", "🚫 Sin partido: " + ", ".join(esc(n) for n in without)]
     for line in _coming_lines(client, games):
         out += ["", line]
@@ -289,7 +298,8 @@ def daily_report(client: BiwengerClient) -> Html:
 
     try:
         active, games = _round_games(client)
-        out += ["", round_status_line(active, games, now), *_coming_lines(client, games, now)]
+        out += ["", round_status_line(active, games, now), *_late_part_lines(client, active),
+                *_coming_lines(client, games, now)]
     except Exception as exc:  # noqa: BLE001
         logger.warning("Parte: sin jornada (%s)", describe_error(exc))
 

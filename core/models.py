@@ -15,12 +15,14 @@ from enum import IntEnum
 # sanctioned, suspended, discarded o uno que Biwenger añada mañana) es que no está disponible.
 FIT_STATUSES = frozenset({"ok", "warned", "unknown", ""})
 DOUBT = "doubt"
+NO_GAME = "nogame"  # lo pone el agente cuando el equipo no juega en esa parte de la jornada
 STATUS_LABELS = {
     "injured": ("🤕", "lesionado"),
     "sanctioned": ("🟥", "sancionado"),
     "suspended": ("🟥", "sancionado"),
     "discarded": ("🚫", "descartado"),
     DOUBT: ("⚠️", "en duda"),
+    NO_GAME: ("🚫", "sin partido"),
 }
 
 

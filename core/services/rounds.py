@@ -147,18 +147,14 @@ def mark_summary_sent(round_id: int) -> None:
     set_setting(LAST_SUMMARY_KEY, str(round_id))
 
 
-def _title(client: BiwengerClient, round_id: int) -> str:
-    info = client.get_round_info(round_id)
-    return (info.name if info else "") or "la jornada"
-
-
 def postmatch_message(client: BiwengerClient, round_id: int | None = None) -> str:
     """Resumen de la última jornada: tus puntos oficiales y tu puesto, tus jugadores, el capitán, el
     ariete, lo que se esperaba y la quiniela."""
     round_id = round_id or client.get_recent_round_id()
     if not round_id:
         return "Aún no hay ninguna jornada terminada."
-    title = _title(client, round_id)
+    info = client.get_round_info(round_id)
+    title = (info.name if info else "") or "la jornada"
     table = client.get_round_table(round_id)
     me = next((row for row in table if row.me), None)
     if me is None:
@@ -178,7 +174,7 @@ def postmatch_message(client: BiwengerClient, round_id: int | None = None) -> st
         logger.warning("Resumen: sin los partidos de la jornada (%s)", type(exc).__name__)
     if me.lineup:
         lines += _players_summary(client, round_id, me, details)
-    lines += _quiniela_summary(round_id, results)
+    lines += _quiniela_summary(info.part_ids if info else (round_id,), results)
     return "\n".join(lines)
 
 
@@ -232,10 +228,13 @@ def _players_summary(client: BiwengerClient, round_id: int, me: RoundRow, detail
     return lines
 
 
-def _quiniela_summary(round_id: int, results: list[dict]) -> list[str]:
+def _quiniela_summary(part_ids: tuple[int, ...], results: list[dict]) -> list[str]:
+    """Los aciertos. Cada parte de la jornada tuvo su pronóstico: vale el último de cada partido."""
     from data.db import load_quiniela
 
-    saved = load_quiniela(round_id)
+    saved: dict[str, str] = {}
+    for part in part_ids:
+        saved.update(load_quiniela(part))
     played = [r for r in results if f"{r['home']}|{r['away']}" in saved]
     if not played:
         return []

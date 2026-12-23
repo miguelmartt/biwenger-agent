@@ -15,7 +15,7 @@ from core.models import Player, Position, TeamState
 from core.rules import LeagueRules, SpecialRole
 from core.services import market
 from data.db import get_setting, init_db, set_setting
-from demo.api import DemoApi, demo_client
+from demo.api import MY_TEAM, DemoApi, demo_client
 
 
 @pytest.fixture()
@@ -295,6 +295,21 @@ def test_auto_lineup_does_not_act_without_the_league_rules(real_mode):
     with pytest.raises(RuntimeError, match="reglas de tu liga"):
         services.auto_set_lineup(client)
     assert client._session.writes == [] and get_setting("lineup_set_round") is None
+
+
+def test_if_the_league_divides_the_gameweek_whoever_plays_that_part_goes_first():
+    api = DemoApi(late_part=True, settings={"splitRound": "split"})
+    playing = [team for game in api.active["games"] for team in (game["home"], game["away"])]
+    idle = [team for team in api.strength if team not in playing]
+    mine = sorted((p for p in api.players.values() if api.owner.get(p["id"]) == MY_TEAM), key=lambda p: -p["quality"])
+    for i, p in enumerate(mine):
+        p.update(status="ok", team=idle[i % len(idle)])
+    worst = {p["position"]: p for p in mine}  # solo juega el peor de cada línea: aun así, va en el once
+    for p, team in zip(worst.values(), playing, strict=True):
+        p["team"] = team
+    result = services.plan_lineup(demo_client(api)).result
+    assert {p["id"] for p in worst.values()} <= {p.id for p in result.starters}
+    assert result.captain.team_id in playing and result.striker.team_id in playing and result.holes == 0
 
 
 def test_captain_respects_the_price_limit_of_the_league():

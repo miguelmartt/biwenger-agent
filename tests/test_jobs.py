@@ -13,13 +13,17 @@ from scheduler import jobs
 from scheduler.health import LABELS
 
 
-@pytest.fixture()
-def world(monkeypatch):
-    """La liga ficticia puesta en los trabajos, y lo que se manda por Telegram."""
-    api, sent = DemoApi(), []
+def _world(monkeypatch, api):
+    """Esa liga ficticia puesta en los trabajos, y lo que se manda por Telegram."""
+    sent: list[str] = []
     monkeypatch.setattr(jobs, "client", demo_client(api))
     monkeypatch.setattr(jobs, "send_message", lambda text, buttons=None: sent.append(str(text)) or True)
     return api, sent
+
+
+@pytest.fixture()
+def world(monkeypatch):
+    return _world(monkeypatch, DemoApi())
 
 
 def _at(monkeypatch, api, seconds_before: float):
@@ -76,6 +80,33 @@ def test_auto_lineup_only_acts_before_the_first_game(world, monkeypatch, before,
     _at(monkeypatch, api, before)
     jobs.job_auto_lineup()
     assert bool(sent) is acts
+
+
+@pytest.mark.parametrize("split, acts", [("end", False), ("split", True)])
+def test_auto_lineup_in_a_late_part(monkeypatch, split, acts):
+    # Solo si la liga divide las jornadas: si no, puntúa con el once con el que la empezaste.
+    api, sent = _world(monkeypatch, DemoApi(late_part=True, settings={"splitRound": split}))
+    set_setting("auto_lineup", "on")
+    _at(monkeypatch, api, 3 * 3600)
+    jobs.job_auto_lineup()
+    assert bool(sent) is acts
+
+
+def test_live_tracking_in_a_late_part_follows_the_eleven_that_scores(monkeypatch):
+    # El que alineaste al empezar la jornada, aunque lo hayas vendido. Ni el que has fichado después, que no
+    # puntúa, ni lo que pasó hace semanas en los otros partidos.
+    api, sent = _world(monkeypatch, DemoApi(late_part=True))
+    sold, other, *eleven = api.lineups[(5008, MY_TEAM)]["players"]
+    signed = next(pid for pid, m in api.owner.items() if m == MY_TEAM and pid not in (sold, other, *eleven))
+    api.owner[sold] = 102
+    for pid, rnd in ((sold, api.active), (signed, api.active), (other, api.rounds[7])):
+        game = rnd["games"][0]
+        api.players[pid]["team"] = game["home"]
+        api.players[pid]["reports"].append({"round": rnd, "game": game, "home": True, "status": "ok", "goals": 1,
+                                            "points": {"1": 9, "2": 9, "5": 9}})
+    _at(monkeypatch, api, -600)
+    jobs.job_live_tracking()
+    assert len(sent) == 1 and "GOL" in sent[0] and api.players[sold]["name"] in sent[0]
 
 
 def test_predictions_get_their_real_points(monkeypatch):

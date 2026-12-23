@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 from config.settings import settings
@@ -53,7 +54,7 @@ MAX_CLAUSE = 150_000_000
 # gastar dinero se vuelve a leer siempre.
 STANDINGS_TTL = 60
 SQUADS_TTL = 10 * 60
-MY_PLAYERS_TTL = 3_600
+PLAYERS_TTL = 3_600
 
 
 class CreditsRequired(RuntimeError):
@@ -68,7 +69,8 @@ class BiwengerClient(CompetitionApi):
         self._price_history_cache: dict[int, tuple[tuple[date, int], list[tuple[int, int]]]] = {}
         self._standings_cache: tuple[float, list[dict]] | None = None     # (caduca, clasificación)
         self._squads_cache: tuple[float, list[RivalSquad]] | None = None  # (caduca, plantillas)
-        self._my_players: tuple[float, list[int]] | None = None           # (caduca, tu plantilla)
+        # {jornada, o 0 para tu plantilla de ahora: (caduca, jugadores)}
+        self._players_cache: dict[int, tuple[float, list[int]]] = {}
 
     # ------------------------------------------------------------------ #
     # Tu equipo
@@ -78,7 +80,7 @@ class BiwengerClient(CompetitionApi):
                   "players(id,owner),balance")
         data = self._request("GET", f"{API_BASE}/user", params={"fields": fields})["data"]
         owned = {p["id"]: p.get("owner") or {} for p in data.get("players") or []}
-        self._my_players = (time.monotonic() + MY_PLAYERS_TTL, list(owned))
+        self._players_cache[0] = (time.monotonic() + PLAYERS_TTL, list(owned))
         return TeamState(
             team_id=int(self._team_id),
             name=data.get("name", ""),
@@ -89,16 +91,39 @@ class BiwengerClient(CompetitionApi):
         )
 
     def get_my_player_ids(self) -> list[int]:
-        """Los ids de tu plantilla, de la última vez que se leyó (lo hace la sincronización cada media hora).
-        Si Biwenger no admite más peticiones, valen los últimos que se sepan."""
-        if self._my_players and time.monotonic() < self._my_players[0]:
-            return self._my_players[1]
+        """Los ids de tu plantilla, de la última vez que se leyó (lo hace la sincronización cada media hora)."""
+        return self._recent_players(0, lambda: self.get_my_team().player_ids)
+
+    def get_active_player_ids(self) -> list[int]:
+        """Los jugadores que pueden darte puntos en la jornada activa: tu plantilla o, si es la parte
+        aplazada de otra, el once con el que la empezaste, aunque ya no los tengas."""
+        active = ref_id(self.get_active_round())
+        info = self.get_round_info(active)
+        if info is None or info.id == active:
+            return self.get_my_player_ids()
+        first_part = info.id
+        return self._recent_players(first_part, lambda: self._lineup_player_ids(first_part))
+
+    def _lineup_player_ids(self, round_id: int) -> list[int]:
+        """Los que tenías alineados en una jornada."""
+        mine = next((r for r in _standings(self._league_round(round_id)) if str(ref_id(r)) == str(self._team_id)), {})
+        lineup = parse_lineup(mine.get("lineup"))
+        return lineup.player_ids if lineup else []
+
+    def _recent_players(self, key: int, read: Callable[[], list[int]]) -> list[int]:
+        """Lo que devuelva `read`, y se reusa una hora. Si Biwenger no admite más peticiones, vale lo
+        último que se sepa."""
+        expires, known = self._players_cache.get(key, (0.0, None))
+        if known is not None and time.monotonic() < expires:
+            return known
         try:
-            return self.get_my_team().player_ids
+            found = read()
         except BiwengerRateLimited:
-            if self._my_players is None:
+            if known is None:
                 raise
-            return self._my_players[1]
+            return known
+        self._players_cache[key] = (time.monotonic() + PLAYERS_TTL, found)
+        return found
 
     def get_balance(self) -> int:
         data = self._request("GET", f"{API_BASE}/user", params={"fields": "balance"})["data"]

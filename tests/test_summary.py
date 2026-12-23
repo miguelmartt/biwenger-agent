@@ -21,13 +21,17 @@ def test_summary_uses_the_official_points():
     assert "🎖️ Capitán" in text and "🎯 Ariete" in text
 
 
-def test_official_points_match_the_sum_of_the_eleven():
-    # Lo que suman los once con el capitán doble y el ariete es lo que dice la clasificación.
-    api = DemoApi()
+@pytest.mark.parametrize("played, last", [(16, LAST), (15, 5008)])  # la 8 se completa después de la 15
+def test_official_points_match_the_sum_of_the_eleven(played, last):
+    # Lo que suman los once con el capitán doble y el ariete es lo que dice la clasificación. Si la jornada
+    # se juega en varias partes, el once es el de la primera en todas.
+    api = DemoApi(played=played)
     client = demo_client(api)
-    for row in client.get_round_table(LAST):
-        points = client.get_round_player_points(LAST, row.lineup.player_ids)
-        _, details = client.get_round_details(LAST)
+    table = client.get_round_table(last)
+    assert client.get_recent_round_id() == last and len(table) == 8
+    for row in table:
+        points = client.get_round_player_points(last, row.lineup.player_ids)
+        _, details = client.get_round_details(last)
         total = sum(p["points"] or 0 for p in points.values()) + (points[row.lineup.captain_id]["points"] or 0)
         total += 3 if details.get(row.lineup.striker_id, {}).get("goals") else 0
         assert total == row.points
@@ -104,6 +108,14 @@ def test_summary_compares_with_what_was_expected():
     save_quiniela(LAST, [(first["home"], first["away"], first["pick"])])
     text = services.postmatch_message(client)
     assert "esperaba 44 puntos" in text and "Quiniela: 1 aciertos de 1" in text
+
+
+def test_quiniela_counts_every_part_of_the_gameweek():
+    client = demo_client(DemoApi(played=15))
+    results, _ = client.get_round_details(5008)
+    save_quiniela(5008, [(r["home"], r["away"], "?") for r in results])             # al empezar la jornada
+    save_quiniela(5108, [(r["home"], r["away"], r["pick"]) for r in results[-2:]])  # antes de lo aplazado
+    assert len(results) == 10 and "Quiniela: 2 aciertos de 10" in services.postmatch_message(client)
 
 
 @pytest.mark.parametrize("broken", ["get_round_details"])

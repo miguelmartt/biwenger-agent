@@ -13,9 +13,11 @@ import pytest
 import bot.telegram_bot
 import core.session
 from core.client import BiwengerClient, BiwengerVersionError, detect_app_version
+from core.parsers import first_kickoff
 from core.rules import LeagueRules
 from data.db import get_setting, init_db
 
+DAY = 86_400
 COMPETITION = {
     "activeEvents": [
         {"type": "round", "id": 4909, "name": "Jornada 11", "start": 2_000, "games": []},
@@ -85,9 +87,10 @@ def _round(rid: int, name: str, start: float, games: int = 10) -> dict:
          "away": {"id": 2 * i + 2, "name": f"Visitante {i}", "difficulty": {"rating": 60}}} for i in range(games)]}
 
 
-def _season(active: dict, *following: dict) -> tuple[BiwengerClient, list[str]]:
+def _season(active: dict, *following: dict, played: tuple = ()) -> tuple[BiwengerClient, list[str]]:
     """Un cliente con esa jornada activa y las siguientes encadenadas por `next`, y lo que va pidiendo."""
-    names = [{"id": r["id"], "name": r["name"], "status": "pending"} for r in (active, *following)]
+    names = [{"id": r["id"], "name": r["name"], "status": status}
+             for rounds, status in ((played, "finished"), ((active, *following), "pending")) for r in rounds]
     client = _client_with({
         "activeEvents": [{"type": "round", **active}],
         "season": {"rounds": [{"id": 4908, "name": "Jornada 8", "status": "finished"}, *names]},
@@ -97,12 +100,35 @@ def _season(active: dict, *following: dict) -> tuple[BiwengerClient, list[str]]:
 
     def request(method, url, **kwargs):
         asked.append(url)
-        ids = [active["id"], *(r["id"] for r in following)]
-        after = ids.index(int(url.rsplit("/", 1)[1]))
-        return {"data": {"next": following[after]} if after < len(following) else {}}
+        at = next(i for i, r in enumerate((active, *following)) if r["id"] == int(url.rsplit("/", 1)[1]))
+        after = {"next": following[at]} if at < len(following) else {}
+        return {"data": {**(active, *following)[at], **after}}
 
     client._request = request
     return client, asked
+
+
+def _split(active: int, start: float, rules: LeagueRules | None = None) -> BiwengerClient:
+    """La jornada 23 en dos partes, de dos y de ocho partidos, con la 15 entre medias, y la parte activa
+    empieza en `start`. Como en Biwenger (dic 2026): con cualquiera de las dos llegan los diez partidos y en
+    `round` dice de cuál es cada uno; en `next`, solo los suyos. En todos marca uno de cada equipo."""
+    first = start if active == 4921 else start - 60 * DAY
+    games = _round(4921, "Jornada 23", first)["games"]
+    late = {"id": 5203, "name": "Jornada 23 (aplazada)", "games": games}
+    for i, game in enumerate(games):
+        game.update({"round": {"id": 4921, "part": 1}} if i < 2 else
+                    {"round": {"id": 5203, "part": 2}, "date": int(first + 60 * DAY)})
+        for side in (game["home"], game["away"]):
+            side["reports"] = [{"player": {"id": side["id"], "name": "?"}, "events": [{"type": 1, "metadata": 9}]}]
+    whole = {"id": 4921, "name": "Jornada 23", "games": games}
+    between, after = _round(4913, "Jornada 15", first + 4 * DAY), _round(4922, "Jornada 24", first + 65 * DAY)
+    if active == 4921:
+        own = {**late, "games": [{k: v for k, v in g.items() if k != "round"} for g in games[2:]]}
+        client, _ = _season(whole, between, own, after)
+    else:
+        client, _ = _season(late, after, played=(whole, between))
+    client._rules_cache = (time.monotonic() + 3600, rules or LeagueRules(known=True))
+    return client
 
 
 def test_the_coming_round_is_the_active_one_until_it_starts():
@@ -112,16 +138,52 @@ def test_the_coming_round_is_the_active_one_until_it_starts():
     assert asked == []
 
 
-def test_once_a_round_has_started_the_coming_one_is_the_next():
+@pytest.mark.parametrize("games", [2, 8])
+def test_once_a_round_has_started_the_coming_one_is_the_next(games):
     now = time.time()
     # Entre medias se juega lo que quedó aplazado de la 8, que puntúa con el once de entonces.
-    client, asked = _season(_round(4915, "Jornada 17", now - 3600), _round(5202, "Jornada 8 (aplazada)", now + 3600, 2),
-                            _round(4916, "Jornada 18", now + 9000))
+    late = _round(5202, "Jornada 8 (aplazada)", now + 3600, games)
+    client, asked = _season(_round(4915, "Jornada 17", now - 3600), late, _round(4916, "Jornada 18", now + 9000))
     assert client.get_coming_round()["id"] == 5202
     assert client.get_coming_round(for_lineup=True)["id"] == 4916
     assert client.get_next_fixtures()[1].opponent == "Visitante 0"
     assert client.get_all_players()[7].fixture_difficulty == 16  # la de la 18, no la de la aplazada
     assert len(asked) == 2                                       # y se pide una sola vez
+
+
+def test_the_first_part_is_the_whole_gameweek():
+    # El once con el que la empiezas vale para los diez partidos, también los de dentro de dos meses.
+    client = _split(4921, time.time() + 3600)
+    assert client.get_lineup_round()["id"] == client.get_coming_round()["id"] == 4921
+    assert len(client.get_next_fixtures()) == 20
+    runs = client.get_team_fixtures(2)  # y el calendario va por fecha: antes la 15 que lo que queda de la 23
+    assert len(runs) == 20 and all(len(run) == 2 and run[0].date < run[1].date for run in runs.values())
+
+
+def test_a_late_part_is_only_its_own_matches():
+    # En diciembre de 2026, al jugarse el que faltaba de la 8 se dieron por nuevos los goles de octubre, y la
+    # segunda parte de la 23 habría salido «en juego» desde que Biwenger la activase.
+    start = time.time() + 3 * DAY
+    client = _split(5203, start)
+    active = client.get_active_round()
+    assert len(active["games"]) == 8 and first_kickoff(active) == int(start)
+    assert client.get_coming_round()["id"] == 5203
+    client = _split(5203, time.time() - 600)
+    assert {e.player_id for e in client.get_my_live_events(list(range(1, 21)))} == set(range(5, 21))
+
+
+def test_a_late_part_scores_with_the_eleven_of_the_first():
+    # Visto en una liga real con la jornada 6 de 2026-27, en tres partes: las tres, con el once de la primera.
+    client = _split(5203, time.time() + 3600)
+    assert client.get_lineup_round() is None
+    assert client.get_coming_round(for_lineup=True)["id"] == 4922
+
+
+@pytest.mark.parametrize("active, teams", [(4921, 4), (5203, 16)])
+def test_if_the_league_divides_the_gameweek_each_part_goes_alone(active, teams):
+    client = _split(active, time.time() + 3600, LeagueRules(known=True, divided_rounds=True))
+    assert client.get_lineup_round()["id"] == client.get_coming_round(for_lineup=True)["id"] == active
+    assert len(client.get_next_fixtures()) == teams
 
 
 def test_between_two_rounds_the_active_one_is_the_next():

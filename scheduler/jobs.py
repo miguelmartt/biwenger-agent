@@ -156,11 +156,11 @@ def job_token_health() -> None:
 
 
 def job_live_tracking() -> None:
-    """Sigue a tus jugadores en directo durante los partidos. Corre cada 5 min pero
-    solo hace algo si hay algún partido en curso (si no, sale sin gastar nada)."""
+    """Sigue en directo a los jugadores que te dan puntos. Corre cada 5 min pero solo hace
+    algo si hay algún partido en curso (si no, sale sin gastar nada)."""
     if not client.has_live_games(int(time.time())):
         return
-    for message in live_updates(client, client.get_my_player_ids()):
+    for message in live_updates(client, client.get_active_player_ids()):
         send_message(message)
 
 

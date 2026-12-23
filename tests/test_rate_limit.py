@@ -220,7 +220,7 @@ def test_matches_are_followed_with_the_last_known_squad():
     client = demo_client(api)
     mine = client.get_my_team().player_ids
     assert client.get_my_player_ids() == mine and len(api.asked) == 1
-    client._my_players = (0.0, mine)  # ya es de hace rato, y Biwenger no admite más peticiones
+    client._players_cache[0] = (0.0, mine)  # ya es de hace rato, y Biwenger no admite más peticiones
     assert client.get_my_player_ids() == mine
     with pytest.raises(BiwengerRateLimited):
         demo_client(api).get_my_player_ids()  # sin haberla leído nunca no hay nada que contar

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-23
+
+Biwenger can play a gameweek in several parts, weeks apart. The later ones score with the line-up that
+started it (seen in a real league, in the three parts of gameweek 6 of 2026-27), and the agent already
+counted them that way. What it got wrong was the day a later part is played.
+
+### Fixed
+- **A postponed part is no longer mixed up with the matches already played.** Biwenger sends the matches of
+  every part together. Goals scored weeks before came up as live, and the gameweek was "in play" days
+  before that part started.
+- **On the day of a postponed part, the live alerts follow the line-up that scores**, not your squad of
+  today. `/jornada` shows those players and, like the daily report, says which line-up counts.
+- With a long postponed part coming, `/alineacion` knows the gameweek your line-up is for. It lost it when
+  that part had five matches or more.
+- `/calendario` and `/optimizar` take each team's matches by date. In a gameweek in two parts, a match two
+  months away could come before next week's.
+- In leagues that split gameweeks, the automatic line-up also acts in the postponed part, and the players
+  whose team plays in it go first.
+- The summary counts the quiniela hits of every part of the gameweek.
+
 ## [1.1.2] - 2026-12-22
 
 ### Fixed

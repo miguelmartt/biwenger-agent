@@ -7,7 +7,7 @@ from datetime import datetime
 from bot import views
 from core import services
 from core.models import Player, Position, TeamState
-from demo.api import DAY, DemoApi, demo_client
+from demo.api import DAY, MY_TEAM, DemoApi, demo_client
 
 NOW = datetime(2026, 10, 31, 9, 0, tzinfo=views.TZ).timestamp()  # sábado 31 oct, 9:00
 
@@ -56,6 +56,23 @@ def test_between_two_rounds_the_coming_one_is_shown():
         assert f"📅 <b>Jornada {api.active['number']}</b> empieza mañana" in text
 
 
+def test_a_late_part_shows_the_eleven_that_scores():
+    api = DemoApi(late_part=True)
+    sold, *eleven = api.lineups[(5008, MY_TEAM)]["players"]
+    signed = next(pid for pid, m in api.owner.items() if m == MY_TEAM and pid not in (sold, *eleven))
+    api.owner[sold] = 102
+    for pid in (sold, signed):
+        api.players[pid]["team"] = api.active["games"][0]["home"]
+    client = demo_client(api)
+    text = views.round_view(client)
+    for shown in (text, views.daily_report(client)):
+        assert "📅 <b>Jornada 8 (aplazada)</b> empieza mañana" in shown
+        assert "vale el once con el que la empezaste" in shown
+    assert text.count(" – ") == 2  # solo los partidos que faltan
+    assert api.players[sold]["name"] in text and api.players[signed]["name"] not in text
+    assert "Sin partido" not in text
+
+
 def test_when_a_round_is_over_the_next_one_is_announced():
     api = DemoApi(now=time.time() - 3 * DAY)
     client = demo_client(api)
@@ -102,6 +119,8 @@ class _Client:
 
     def get_active_round(self):
         return {"id": 4909, "name": "Jornada 11", "games": [{"date": 4_102_444_800, "status": "pending"}]}
+
+    get_lineup_round = get_active_round
 
     def get_offers(self):
         return [{"id": 1}]

@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from config.settings import settings
 from core.client import BiwengerClient
-from core.models import Lineup, Player
+from core.models import NO_GAME, Lineup, Player
 from core.rules import LeagueRules
 from core.services.rivals import _safe_ownership_counts
 from core.services.squad import _enrich
@@ -83,6 +83,9 @@ def plan_lineup(client: BiwengerClient, catalog: dict[int, Player] | None = None
     rules = rules or safe_rules(client)
     team = client.get_my_team()
     players = _enrich(client, team.player_ids, catalog, owned=True)
+    playing = client.get_next_fixtures() if rules.divided_rounds else {}
+    if playing:  # cada parte puntúa sola: quien no juega en ella no suma
+        players = [p if p.team_id in playing else replace(p, status=NO_GAME) for p in players]
     expected = predict_all(players)
     owners, managers = _safe_ownership_counts(client) if with_rivals else ({}, 0)
     scores = {p.id: _captain_score(p, expected[p.id], owners, managers) for p in players}
