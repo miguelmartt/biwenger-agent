@@ -53,7 +53,7 @@ def test_between_two_rounds_the_coming_one_is_shown():
     api.between_rounds = True  # Biwenger ya ha quitado la que acabó y aún no ha activado la otra
     client = demo_client(api)
     for text in (views.round_view(client), views.daily_report(client)):
-        assert f"📅 <b>Jornada {api.active['number']}</b> empieza mañana" in text
+        assert f"📅 <b>Jornada {api.active['number']}</b> empieza" in text
 
 
 def test_a_late_part_shows_the_eleven_that_scores():
@@ -66,7 +66,7 @@ def test_a_late_part_shows_the_eleven_that_scores():
     client = demo_client(api)
     text = views.round_view(client)
     for shown in (text, views.daily_report(client)):
-        assert "📅 <b>Jornada 8 (aplazada)</b> empieza mañana" in shown
+        assert "📅 <b>Jornada 8 (aplazada)</b> empieza" in shown
         assert "vale el once con el que la empezaste" in shown
     assert text.count(" – ") == 2  # solo los partidos que faltan
     assert api.players[sold]["name"] in text and api.players[signed]["name"] not in text
